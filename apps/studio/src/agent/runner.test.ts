@@ -268,12 +268,17 @@ describe("runAgent · failure", () => {
     await seed();
     const adapter = createScriptedModel([textResponse(fullHtml)]);
     await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
-    expect(adapter.requests[0]?.maxOutputTokens).toBe(16384);
+    expect(adapter.requests[0]?.maxOutputTokens).toBe(393216);
 
     await writeModelConfig({ ...model, protocol: "anthropic" });
     const anthropicAdapter = createScriptedModel([textResponse(fullHtml)]);
     await runAgent({ projectId, text: "再做一个", mode: "build" }, { adapter: anthropicAdapter, artifact });
-    expect(anthropicAdapter.requests[0]?.maxOutputTokens).toBe(8192);
+    expect(anthropicAdapter.requests[0]?.maxOutputTokens).toBe(64000);
+
+    await writeModelConfig({ ...model, protocol: "anthropic", model: "deepseek-flash" });
+    const deepseekAnthropicAdapter = createScriptedModel([textResponse(fullHtml)]);
+    await runAgent({ projectId, text: "再做一个", mode: "build" }, { adapter: deepseekAnthropicAdapter, artifact });
+    expect(deepseekAnthropicAdapter.requests[0]?.maxOutputTokens).toBe(393216);
   });
 
   it("reports output_limit as a clear error instead of an empty-artifact retry", async () => {

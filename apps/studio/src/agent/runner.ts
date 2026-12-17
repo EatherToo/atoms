@@ -16,12 +16,13 @@ import type { PromptMode } from "./prompt";
 import { buildProvider } from "./provider";
 import { PhaseTracker } from "./steps";
 
-/** Large single-file apps need far more than the SDK's 4K chat default. */
-export const MODEL_MAX_OUTPUT_TOKENS = 16_384;
-/** Anthropic's older models cap max_tokens at 8192. */
-export const ANTHROPIC_MAX_OUTPUT_TOKENS = 8_192;
-export const MODEL_REQUEST_TIMEOUT_MS = 300_000;
-export const RUN_MAX_DURATION_MS = 600_000;
+/** DeepSeek V4.1 Flash (deepseek-flash) allows up to 384K output tokens. */
+export const MODEL_MAX_OUTPUT_TOKENS = 393_216;
+/** Claude models allow up to 64K output tokens through the Anthropic Messages API. */
+export const ANTHROPIC_MAX_OUTPUT_TOKENS = 64_000;
+/** Long-form code output at the maximum budget can exceed 20 minutes. */
+export const MODEL_REQUEST_TIMEOUT_MS = 1_800_000;
+export const RUN_MAX_DURATION_MS = 3_600_000;
 
 export interface ArtifactInput {
   text: string;
@@ -241,7 +242,9 @@ async function execute(
     context: false,
     limits: {
       maxOutputTokens:
-        config?.protocol === "anthropic" ? ANTHROPIC_MAX_OUTPUT_TOKENS : MODEL_MAX_OUTPUT_TOKENS,
+        config?.protocol === "anthropic" && !config.model.toLowerCase().includes("deepseek")
+          ? ANTHROPIC_MAX_OUTPUT_TOKENS
+          : MODEL_MAX_OUTPUT_TOKENS,
       modelRequestTimeoutMs: MODEL_REQUEST_TIMEOUT_MS,
       maxRunDurationMs: RUN_MAX_DURATION_MS,
     },

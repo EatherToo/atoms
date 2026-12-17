@@ -130,7 +130,7 @@ test("auto-fetches the model and generates a full HTML app without a 4K output c
   }
   await expect(page.getByText("周末市集预约").first()).toBeVisible({ timeout: 10_000 });
   expect(maxTokensSeen.length).toBeGreaterThan(0);
-  expect(maxTokensSeen[0]).toBeGreaterThanOrEqual(8192);
+  expect(maxTokensSeen[0]).toBe(393216);
 
   await page.getByLabel("输入修改要求").evaluate((element) => {
     const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), (char) => char.charCodeAt(0));

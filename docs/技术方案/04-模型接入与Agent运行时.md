@@ -58,7 +58,7 @@ export function mapProviderError(err: unknown): { code: string; message: string;
 | 429 | `RATE_LIMIT` | 触发限流，稍后再试 | — |
 | 400（含 `model` 字段错误） | `BAD_REQUEST` | 请求被端点拒绝 | 显示端点返回的原始 message（截断 300 字） |
 | `TypeError: Failed to fetch` | `CORS_OR_NETWORK` | 网络失败，或该 API 地址不允许浏览器跨域（CORS）访问 | ① 确认地址可访问 ② 换用支持浏览器跨域的端点（多数中转/聚合服务与本地 Ollama 开启 CORS 后可用） |
-| 90s 无首 token / 流中断 | `TIMEOUT` | 生成超时 | 点「再试一次」 |
+| 模型请求超过 30 分钟 / 流中断 | `TIMEOUT` | 生成超时 | 点「再试一次」 |
 | `AbortError` | `ABORTED` | 已停止 | — |
 
 **不自动重试**（用户点 `再试一次`）；仅产物解析失败自动重试 1 次（见 05 §7）。
