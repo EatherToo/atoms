@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
-import { ArrowLeft, Check, ChevronDown, Eye, EyeOff, Loader2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Eye, EyeOff, Loader2, RefreshCw, X } from "lucide-react";
 import type { ModelSetting, Protocol } from "../../store/types";
 import {
   clearModelConfig,
@@ -13,6 +13,7 @@ import { useUiStore } from "../../store/uiStore";
 import { maskSecret } from "../../lib/redact";
 import { MODEL_BASE_URL_PLACEHOLDERS, MODEL_CONFIG_FIELDS } from "./registry";
 import { testModelConfig } from "./model-test";
+import { fetchModelList } from "./model-list";
 import type { ConnectorTestResult } from "@atoms/connector-spec";
 
 const PROTOCOL_LABELS: Record<Protocol, string> = {
@@ -44,6 +45,11 @@ export function ModelConfigContent({
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<ConnectorTestResult | null>(null);
   const [message, setMessage] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelsMessage, setModelsMessage] = useState("");
+  const [modelsHint, setModelsHint] = useState("");
+  const modelsAbort = useRef<AbortController | null>(null);
   const suggestions = useMemo(suggestionsForModel, []);
 
   useEffect(() => {
@@ -55,6 +61,61 @@ export function ModelConfigContent({
   }, [existing?.updatedAt]);
 
   const effectiveKey = apiKey.trim() || existing?.apiKey || "";
+  const modelOptions = models.length > 0 ? models : suggestions;
+
+  const loadModels = useCallback(async () => {
+    const base = baseUrl.trim();
+    if (!base || !effectiveKey) {
+      setModels([]);
+      setModelsMessage("");
+      setModelsHint("");
+      setLoadingModels(false);
+      return;
+    }
+    try {
+      const parsed = new URL(base);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
+    } catch {
+      return;
+    }
+    modelsAbort.current?.abort();
+    const controller = new AbortController();
+    modelsAbort.current = controller;
+    setLoadingModels(true);
+    setModelsMessage("");
+    setModelsHint("");
+    const next = await fetchModelList(
+      { protocol, baseUrl: base, apiKey: effectiveKey },
+      { signal: controller.signal },
+    );
+    if (controller.signal.aborted) return;
+    setLoadingModels(false);
+    if (!next.ok) {
+      setModels([]);
+      setModelsMessage(next.message);
+      setModelsHint(next.hint ?? "");
+      return;
+    }
+    setModels(next.models);
+    if (next.models.length === 0) {
+      setModelsMessage("端点未返回任何模型，可手动填写模型名称");
+      return;
+    }
+    setModelsMessage(`已自动获取 ${next.models.length} 个模型，可从输入框下拉选择`);
+    setModel((current) => (current.trim() === "" ? next.models[0]! : current));
+  }, [protocol, baseUrl, effectiveKey]);
+
+  // Auto-fetch once the URL and key form a valid request; debounce while typing.
+  useEffect(() => {
+    const timer = setTimeout(() => void loadModels(), 600);
+    return () => {
+      clearTimeout(timer);
+      modelsAbort.current?.abort();
+    };
+  }, [loadModels]);
+
+  useEffect(() => () => modelsAbort.current?.abort(), []);
+
   const draft = (): ModelSetting => ({
     connectorId: "model.openai-compatible",
     protocol,
@@ -200,21 +261,52 @@ export function ModelConfigContent({
           ) : null}
         </label>
 
-        <label className="block">
-          <span className="mb-1 block text-[12px] text-ink-2">模型</span>
+        <div className="block">
+          <div className="mb-1 flex items-center justify-between">
+            <label htmlFor="atoms-model-input" className="block text-[12px] text-ink-2">
+              模型
+            </label>
+            <button
+              type="button"
+              onClick={() => void loadModels()}
+              disabled={loadingModels}
+              className="inline-flex items-center gap-1 text-[11.5px] text-brand hover:underline disabled:opacity-50"
+            >
+              <RefreshCw size={11} strokeWidth={1.75} className={loadingModels ? "atoms-spin" : undefined} />
+              {loadingModels ? "获取中…" : "自动获取模型"}
+            </button>
+          </div>
           <input
+            id="atoms-model-input"
             list="atoms-model-suggestions"
             value={model}
-            onChange={(event) => setModel(event.target.value)}
+            onChange={(event) => {
+              setModel(event.target.value);
+              setMessage("");
+            }}
             placeholder="例如 gpt-4o-mini"
             className="h-9 w-full rounded-input border border-line px-3 text-[12.5px] outline-none focus:border-brand/60"
           />
           <datalist id="atoms-model-suggestions">
-            {suggestions.map((item) => (
+            {modelOptions.map((item) => (
               <option key={item} value={item} />
             ))}
           </datalist>
-        </label>
+          <p
+            className={`mt-1 min-h-[16px] text-[11px] ${
+              modelsMessage && modelsHint ? "text-danger" : "text-ink-3"
+            }`}
+            role="status"
+          >
+            {loadingModels
+              ? "正在从端点自动获取模型列表…"
+              : modelsMessage ||
+                (baseUrl.trim() && effectiveKey
+                  ? "将自动获取该端点的可用模型"
+                  : "填写 Base URL 与 API Key 后自动获取模型")}
+          </p>
+          {modelsHint ? <p className="text-[11px] leading-relaxed text-ink-3">{modelsHint}</p> : null}
+        </div>
 
         <p className="text-[11.5px] leading-relaxed text-ink-3">
           浏览器直连需要端点支持跨域（CORS）。OpenAI 官方端点不支持；Anthropic 由本应用自动附加浏览器访问头；本地 Ollama 需设置 OLLAMA_ORIGINS=*。
@@ -263,6 +355,10 @@ export function ModelConfigContent({
                 setModel("");
                 setResult(null);
                 setMessage("");
+                setModels([]);
+                setModelsMessage("");
+                setModelsHint("");
+                modelsAbort.current?.abort();
                 useUiStore.getState().pushToast({ message: "已清除模型配置" });
               });
             }}
