@@ -92,6 +92,7 @@ export interface RunHooks {
   tools?: readonly AgentTool[];
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
+  onReasoning?: (delta: string) => void;
   onSteps?: (steps: Step[]) => void;
 }
 
@@ -138,34 +139,6 @@ function seedJournal(
     }),
   ];
   return { journal, sessionId, events };
-}
-
-/** 工具调用只落 journal（tool.started / tool.settled），不经 run.events；跑完后据此还原工具卡。 */
-async function replayToolSteps(
-  journal: ReturnType<typeof createMemoryJournal>,
-  sessionId: string,
-  tracker: PhaseTracker,
-): Promise<number> {
-  const events = await journal.read(sessionId);
-  const names = new Map<string, string>();
-  let calls = 0;
-  for (const event of events) {
-    const payload = (event.payload ?? {}) as Record<string, unknown>;
-    const invocationId = String(payload.invocationId ?? "");
-    if (event.type === "tool.started") {
-      const name = String(payload.name ?? "tool");
-      names.set(invocationId, name);
-      tracker.onToolStart(name, JSON.stringify(payload.input ?? {}));
-      calls += 1;
-    }
-    if (event.type === "tool.settled") {
-      const name = names.get(invocationId) ?? "tool";
-      const content = String(payload.content ?? "");
-      if (payload.outcome === "succeeded") tracker.onToolEnd(name, content);
-      else tracker.onToolError(name, content || "工具调用失败");
-    }
-  }
-  return calls;
 }
 
 export async function runAgent(input: RunInput, hooks: RunHooks): Promise<RunResult> {
@@ -231,13 +204,45 @@ async function execute(
   await writer.commit({ commandId: newId(), expectedSequence: 0, events: events as never });
   await writer.close();
 
+  const tracker = new PhaseTracker();
+  let text = "";
+  let streamFailure: unknown;
+  let toolCalls = 0;
+  const publish = () => hooks.onSteps?.(tracker.steps());
+  const tools = hooks.tools?.map((tool): AgentTool => ({
+    ...tool,
+    async execute(input, context) {
+      tracker.onToolStart(tool.name, JSON.stringify(input ?? {}), context.invocationId);
+      toolCalls += 1;
+      publish();
+      try {
+        const result = await tool.execute(input, context);
+        if (result.outcome === "succeeded") {
+          tracker.onToolEnd(tool.name, result.content, context.invocationId);
+        } else {
+          tracker.onToolError(tool.name, result.content || "工具调用失败", context.invocationId);
+        }
+        publish();
+        return result;
+      } catch (error) {
+        tracker.onToolError(
+          tool.name,
+          error instanceof Error ? error.message : String(error),
+          context.invocationId,
+        );
+        publish();
+        throw error;
+      }
+    },
+  }));
+
   const session = await openSession({
     sessionId,
     journal,
     model: adapter,
     modelId: config?.model ?? "test-model",
     systemPrompt,
-    ...(hooks.tools === undefined ? {} : { tools: hooks.tools }),
+    ...(tools === undefined ? {} : { tools }),
     // 内置文件 / 终端类工具不注册；只挂 MCP 工具
     context: false,
     limits: {
@@ -250,10 +255,6 @@ async function execute(
     },
   });
 
-  const tracker = new PhaseTracker();
-  let text = "";
-  let streamFailure: unknown;
-  const publish = () => hooks.onSteps?.(tracker.steps());
   publish();
 
   const run = await session.start({
@@ -271,6 +272,12 @@ async function execute(
         tracker.onDelta(event.delta);
         hooks.onDelta?.(event.delta);
         publish();
+      } else if (
+        observation.type === "model.delta" &&
+        event?.type === "reasoning.summary" &&
+        typeof event.delta === "string"
+      ) {
+        hooks.onReasoning?.(event.delta);
       }
     }
   } catch (error) {
@@ -283,8 +290,6 @@ async function execute(
   let result = await run.result;
   let aborted = result.status === "cancelled" || hooks.signal?.aborted === true;
 
-  // 工具事件只写进 journal，不经 run.events；跑完后从 journal 还原工具卡。
-  const toolCalls = await replayToolSteps(journal, sessionId, tracker);
   if (toolCalls > 0) await recordUsage({ kind: "tool", toolCalls });
   publish();
 
@@ -365,6 +370,12 @@ async function execute(
           tracker.onDelta(event.delta);
           hooks.onDelta?.(event.delta);
           publish();
+        } else if (
+          observation.type === "model.delta" &&
+          event?.type === "reasoning.summary" &&
+          typeof event.delta === "string"
+        ) {
+          hooks.onReasoning?.(event.delta);
         }
       }
     } catch (error) {

@@ -73,6 +73,7 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
     mode: options.mode,
     steps: [],
     streamText: "",
+    reasoningText: "",
     startedAt: Date.now(),
   });
 
@@ -94,6 +95,7 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
         signal: controller.signal,
         onSteps: (steps) => useRunViewStore.getState().setSteps(projectId, steps),
         onDelta: (delta) => useRunViewStore.getState().appendStream(projectId, delta),
+        onReasoning: (delta) => useRunViewStore.getState().appendReasoning(projectId, delta),
       },
     );
   } catch (error) {

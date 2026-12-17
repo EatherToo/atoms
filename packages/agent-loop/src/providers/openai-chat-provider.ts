@@ -166,7 +166,14 @@ export class OpenAIChatProvider extends ModelProvider {
         if (choice.index !== undefined && choice.index !== 0) continue;
         const delta = choice.delta ?? {};
         if (delta.content) yield { type: "text", delta: delta.content };
-        if (delta.reasoning_content) reasoning += delta.reasoning_content;
+        if (delta.reasoning_content) {
+          reasoning += delta.reasoning_content;
+          yield {
+            type: "reasoning.summary",
+            id: "reasoning_content",
+            delta: delta.reasoning_content,
+          };
+        }
         for (const raw of delta.tool_calls ?? []) {
           const call = calls.get(raw.index) ?? {
             id: "",

@@ -20,6 +20,37 @@ describe('model transport and attempt isolation', () => {
     const b = await runModelStep(openai, request, { signal: new AbortController().signal });
     expect(b.usage[0]).toMatchObject({ inputTokens: 120, cacheReadTokens: 100, contextTokens: 120 });
   });
+  it('streams OpenAI reasoning_content deltas as reasoning summaries', async () => {
+    const provider = new OpenAIChatProvider({ apiKey: () => 'key', fetch: async () => new Response([
+      { choices: [{ delta: { reasoning_content: '先查' } }] },
+      { choices: [{ delta: { reasoning_content: '资料' } }] },
+      { choices: [{ delta: { content: '完成' }, finish_reason: 'stop' }] }
+    ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n') });
+    const events: ModelEvent[] = [];
+    for await (const event of provider.stream({ model: 'm', messages: [], tools: [], maxOutputTokens: 100 }, new AbortController().signal)) events.push(event);
+    const summaries = events.filter((event): event is Extract<ModelEvent, { type: 'reasoning.summary' }> => event.type === 'reasoning.summary');
+    expect(summaries.map(event => event.delta).join('')).toBe('先查资料');
+    expect(summaries.every(event => event.id === 'reasoning_content')).toBe(true);
+    expect(events).toContainEqual({ type: 'text', delta: '完成' });
+  });
+
+  it('streams Anthropic thinking deltas as reasoning summaries', async () => {
+    const provider = new AnthropicProvider({ apiKey: () => 'key', fetch: async () => new Response([
+      { type: 'message_start', message: { usage: { input_tokens: 10 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '先想' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: '一下' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '完成' } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
+      { type: 'message_stop' }
+    ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')) });
+    const events: ModelEvent[] = [];
+    for await (const event of provider.stream({ model: 'm', messages: [], tools: [], maxOutputTokens: 100 }, new AbortController().signal)) events.push(event);
+    const summaries = events.filter((event): event is Extract<ModelEvent, { type: 'reasoning.summary' }> => event.type === 'reasoning.summary');
+    expect(summaries.map(event => event.delta).join('')).toBe('先想一下');
+    expect(summaries[0]?.id).toBe('thinking:0');
+  });
+
   it('parses multiline SSE and arbitrary UTF-8 byte boundaries', async () => {
     const data = new TextEncoder().encode(': ping\r\nevent: message\r\ndata: {"text":\r\ndata: "中文"}\r\n\r\n');
     const body = new ReadableStream<Uint8Array>({ start(c) { for (const byte of data) c.enqueue(new Uint8Array([byte])); c.close(); } });

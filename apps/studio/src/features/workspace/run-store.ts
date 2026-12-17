@@ -7,6 +7,7 @@ export interface ActiveRunView {
   mode: string;
   steps: Step[];
   streamText: string;
+  reasoningText: string;
   startedAt: number;
 }
 
@@ -15,6 +16,7 @@ interface RunViewState {
   begin(view: ActiveRunView): void;
   setSteps(projectId: string, steps: Step[]): void;
   appendStream(projectId: string, delta: string): void;
+  appendReasoning(projectId: string, delta: string): void;
   clear(projectId: string): void;
 }
 
@@ -34,6 +36,17 @@ export const useRunViewStore = create<RunViewState>((set, get) => ({
       active: {
         ...get().active,
         [projectId]: { ...current, streamText: current.streamText + delta },
+      },
+    });
+  },
+  appendReasoning: (projectId, delta) => {
+    const current = get().active[projectId];
+    if (!current) return;
+    const reasoningText = (current.reasoningText + delta).slice(-12_000);
+    set({
+      active: {
+        ...get().active,
+        [projectId]: { ...current, reasoningText },
       },
     });
   },

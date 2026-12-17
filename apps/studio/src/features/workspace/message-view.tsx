@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  BrainCircuit,
   Check,
   ChevronDown,
   Code2,
@@ -224,6 +225,58 @@ export function StepTimeline({ steps, now }: { steps: Step[]; now: number }) {
           ),
         )}
       </div>
+    </div>
+  );
+}
+
+export function ReasoningPanel({ text }: { text: string }) {
+  const [open, setOpen] = useState(true);
+  const [following, setFollowing] = useState(true);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open || !following) return;
+    const body = bodyRef.current;
+    if (body) body.scrollTop = body.scrollHeight;
+  }, [text, open, following]);
+  const content = text.trim();
+  if (!content) return null;
+  return (
+    <div className="atoms-rise overflow-hidden rounded-card border border-brand/15 bg-[#FAF9FF]">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left"
+      >
+        <span className="grid h-5 w-5 place-items-center rounded-button bg-brand-soft text-brand">
+          <BrainCircuit size={11} strokeWidth={1.8} />
+        </span>
+        <span className="text-[11.5px] font-medium text-ink-2">思考过程</span>
+        <span className="atoms-dots flex items-center gap-0.5" aria-hidden>
+          <span className="h-1 w-1 rounded-full bg-brand" />
+          <span className="h-1 w-1 rounded-full bg-brand" />
+          <span className="h-1 w-1 rounded-full bg-brand" />
+        </span>
+        <span className="ml-auto text-[10.5px] tabular-nums text-ink-3">
+          {content.length.toLocaleString("zh-CN")} 字
+        </span>
+        <ChevronDown
+          size={12}
+          className={`text-ink-3 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open ? (
+        <div
+          ref={bodyRef}
+          onScroll={(event) => {
+            const body = event.currentTarget;
+            setFollowing(body.scrollHeight - body.scrollTop - body.clientHeight < 24);
+          }}
+          className="atoms-scroll max-h-44 overflow-y-auto border-t border-brand/10 px-3 py-2 text-[11.5px] leading-relaxed text-ink-2"
+        >
+          <p className="whitespace-pre-wrap break-words">{content}</p>
+        </div>
+      ) : null}
     </div>
   );
 }

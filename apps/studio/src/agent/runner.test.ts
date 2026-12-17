@@ -7,7 +7,7 @@ import { appendMessage, listMessages } from "../store/messageStore";
 import { createProject, getProject } from "../store/projectStore";
 import { readUsage } from "../store/usageStore";
 import { writeModelConfig } from "../store/settingsStore";
-import type { ModelSetting, VersionMeta } from "../store/types";
+import type { ModelSetting, Step, VersionMeta } from "../store/types";
 import { getDraftVersion } from "../store/versionStore";
 import { runAgent } from "./runner";
 import type { ArtifactProcessor } from "./runner";
@@ -122,6 +122,24 @@ describe("runAgent · build", () => {
     const request = adapter.requests[0]!;
     expect(JSON.stringify(request.messages)).toContain('"type":"image"');
     expect(JSON.stringify(request.messages)).toContain("image/png");
+  });
+
+  it("streams reasoning summaries to the live hook before the answer text", async () => {
+    await seed();
+    const adapter = createScriptedModel([
+      [
+        { type: "reasoning.summary", id: "r", delta: "先想" },
+        { type: "reasoning.summary", id: "r", delta: "再想" },
+        ...textResponse(fullHtml),
+      ],
+    ]);
+    const seen: string[] = [];
+    const result = await runAgent(
+      { projectId, text: "做一个预约页", mode: "build" },
+      { adapter, artifact, onReasoning: (delta) => seen.push(delta) },
+    );
+    expect(result.ok).toBe(true);
+    expect(seen.join("")).toBe("先想再想");
   });
 
   it("persists the final completed verify step on the committed assistant message", async () => {
@@ -328,6 +346,43 @@ describe("runAgent · abort", () => {
 });
 
 describe("runAgent · tools", () => {
+  it("shows a tool step as running while its execute function is still in flight", async () => {
+    await seed();
+    const adapter = createScriptedModel([toolResponse("venue_search", { city: "上海" }), textResponse(fullHtml)]);
+    let latest: Step[] = [];
+    let statusInsideExecute: string | undefined;
+    const result = await runAgent(
+      { projectId, text: "做一个预约页", mode: "build" },
+      {
+        adapter,
+        artifact,
+        tools: [
+          {
+            name: "venue_search",
+            description: "search venues",
+            inputSchema: { type: "object", properties: { city: { type: "string" } } },
+            execution: "parallel",
+            effect: "read",
+            async execute() {
+              statusInsideExecute = latest.find((step) => step.kind === "tool")?.status;
+              await Promise.resolve();
+              return { outcome: "succeeded", content: '{"venues":[]}' };
+            },
+          },
+        ],
+        onSteps: (steps) => {
+          latest = steps;
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    expect(statusInsideExecute).toBe("running");
+    const tools = latest.filter((step) => step.kind === "tool");
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({ toolName: "venue_search", status: "done" });
+    expect(tools[0]?.resultPreview).toContain("venues");
+  });
+
   it("records a tool step and continues the run", async () => {
     await seed();
     const adapter = createScriptedModel([toolResponse("venue_search", { city: "上海" }), textResponse(fullHtml)]);

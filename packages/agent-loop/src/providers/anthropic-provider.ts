@@ -163,8 +163,15 @@ export class AnthropicProvider extends ModelProvider {
           yield { type: "tool.delta", id, delta: data.delta.partial_json };
         }
         const block = thinking.get(data.index);
-        if (block && data.delta.type === "thinking_delta")
+        if (block && data.delta.type === "thinking_delta") {
           block.thinking = (block.thinking ?? "") + data.delta.thinking;
+          if (data.delta.thinking)
+            yield {
+              type: "reasoning.summary",
+              id: `thinking:${data.index}`,
+              delta: data.delta.thinking,
+            };
+        }
         if (block && data.delta.type === "signature_delta")
           block.signature = (block.signature ?? "") + data.delta.signature;
       }

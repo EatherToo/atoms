@@ -55,8 +55,8 @@ export class PhaseTracker {
     if (current) this.close(current, "error", message);
   }
 
-  onToolStart(name: string, argsPreview: string): void {
-    this.tools.set(name, {
+  onToolStart(name: string, argsPreview: string, invocationId?: string): void {
+    this.tools.set(invocationId ?? name, {
       id: newId(12),
       kind: "tool",
       status: "running",
@@ -66,16 +66,16 @@ export class PhaseTracker {
     });
   }
 
-  onToolEnd(name: string, resultPreview: string): void {
-    this.settleTool(name, "done", resultPreview);
+  onToolEnd(name: string, resultPreview: string, invocationId?: string): void {
+    this.settleTool(invocationId ?? name, "done", resultPreview);
   }
 
-  onToolError(name: string, message: string): void {
-    this.settleTool(name, "error", message);
+  onToolError(name: string, message: string, invocationId?: string): void {
+    this.settleTool(invocationId ?? name, "error", message);
   }
 
-  private settleTool(name: string, status: "done" | "error", detail: string): void {
-    const tool = this.tools.get(name);
+  private settleTool(key: string, status: "done" | "error", detail: string): void {
+    const tool = this.tools.get(key);
     if (!tool) return;
     tool.status = status;
     tool.endedAt = this.clock();

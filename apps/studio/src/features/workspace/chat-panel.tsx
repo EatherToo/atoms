@@ -20,7 +20,13 @@ import { readModelConfig } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
 import type { Message, MessageImage } from "../../store/types";
 import { routeFor } from "../workspace/navigation";
-import { StepTimeline, StreamingTurn, ThreadMessageRow, stripArtifactMarkup } from "./message-view";
+import {
+  ReasoningPanel,
+  StepTimeline,
+  StreamingTurn,
+  ThreadMessageRow,
+  stripArtifactMarkup,
+} from "./message-view";
 import {
   queueProjectMessage,
   resumeQueuedRun,
@@ -268,6 +274,7 @@ export function ChatPanel({ projectId }: { projectId: string }) {
                   </span>
                 </div>
                 <StepTimeline steps={activeRun.steps} now={now} />
+                <ReasoningPanel text={activeRun.reasoningText} />
                 <StreamingTurn text={activeRun.streamText} />
               </div>
             </div>
