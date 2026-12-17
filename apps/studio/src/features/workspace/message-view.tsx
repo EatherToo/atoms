@@ -286,10 +286,33 @@ export function ThreadMessageRow({
   const role = raw?.role ?? (message.role === "user" ? "user" : "assistant");
   if (role === "user") {
     const text = raw?.text ?? message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+    const images = raw?.images ?? [];
     return (
       <div className="atoms-rise flex justify-end">
-        <div className="max-w-[90%] rounded-[16px] rounded-tr-[5px] border border-brand/10 bg-gradient-to-br from-brand-soft to-[#f8f5ff] px-3.5 py-2.5 text-[13px] leading-relaxed text-ink shadow-card">
-          <p className="whitespace-pre-wrap break-words">{text}</p>
+        <div
+          className={`max-w-[90%] rounded-[16px] rounded-tr-[5px] border border-brand/10 bg-gradient-to-br from-brand-soft to-[#f8f5ff] px-3.5 py-2.5 text-[13px] leading-relaxed text-ink shadow-card ${
+            images.length > 0 ? "min-w-[96px]" : ""
+          }`}
+        >
+          {images.length > 0 ? (
+            <div
+              className={`mb-1.5 grid gap-1.5 ${
+                images.length === 1 ? "grid-cols-1" : "grid-cols-2"
+              }`}
+            >
+              {images.map((image) => (
+                <img
+                  key={image.id}
+                  src={image.dataUrl}
+                  alt="用户上传的参考图"
+                  className={`w-full rounded-[10px] border border-white/70 bg-white/50 object-cover ${
+                    images.length === 1 ? "max-h-48" : "h-24"
+                  }`}
+                />
+              ))}
+            </div>
+          ) : null}
+          {text.trim() !== "" ? <p className="whitespace-pre-wrap break-words">{text}</p> : null}
         </div>
       </div>
     );

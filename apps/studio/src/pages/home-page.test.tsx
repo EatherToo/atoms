@@ -89,6 +89,28 @@ describe("HomePage composer", () => {
     expect(await listProjects()).toHaveLength(0);
   });
 
+  it("accepts a reference image and hands it to the first workspace run", async () => {
+    await writeModelConfig(MODEL);
+    const { container } = renderHome();
+    const area = await screen.findByLabelText("描述你想生成的应用");
+    await waitFor(() => expect(screen.queryByText(/已连接 test-model/)).not.toBeNull());
+    const file = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "ref.png", { type: "image/png" });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file] });
+    fireEvent.change(input);
+    expect(await screen.findByAltText("待发送图片 1")).toBeTruthy();
+    const send = screen.getByLabelText("发送") as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.getByText("WORKSPACE")).toBeTruthy());
+    const projects = await listProjects();
+    const pending = takePendingPrompt(projects[0]!.id);
+    expect(pending?.images).toHaveLength(1);
+    expect(pending?.images?.[0]?.mime).toBe("image/png");
+    expect(pending?.images?.[0]?.dataUrl.startsWith("data:image/png;base64,")).toBe(true);
+    expect(area).toBeTruthy();
+  });
+
   it("fills the composer from quick chips without sending", async () => {
     await writeModelConfig(MODEL);
     renderHome();

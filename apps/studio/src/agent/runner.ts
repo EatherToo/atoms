@@ -1,11 +1,12 @@
 import { openSession } from "@atoms/agent-loop";
-import type { AgentTool, ModelAdapter } from "@atoms/agent-loop";
+import type { AgentTool, ImagePart, ModelAdapter } from "@atoms/agent-loop";
+import { imageFromDataUrl } from "@atoms/agent-loop";
 import { createMemoryJournal } from "@atoms/agent-loop";
 import { newId } from "../lib/id";
 import { appendMessage, listMessages, updateMessage } from "../store/messageStore";
 import { getProject } from "../store/projectStore";
 import { readModelConfig } from "../store/settingsStore";
-import type { MessageError, Step, VersionMeta, VersionSource } from "../store/types";
+import type { MessageError, MessageImage, Step, VersionMeta, VersionSource } from "../store/types";
 import { recordUsage } from "../store/usageStore";
 import { commitVersion, getDraftVersion } from "../store/versionStore";
 import { buildContext } from "./context";
@@ -73,6 +74,7 @@ export interface RunInput {
   mode: PromptMode;
   targetFids?: string[];
   label?: string;
+  images?: MessageImage[];
 }
 
 export interface RunResult {
@@ -116,15 +118,23 @@ function captureErrors(adapter: ModelAdapter): { adapter: ModelAdapter; lastErro
   return { adapter: wrapped, lastError: () => failure };
 }
 
-function seedJournal(history: { role: "user" | "assistant"; text: string }[]) {
+function seedJournal(
+  history: { role: "user" | "assistant"; text: string; images?: MessageImage[] }[],
+) {
   const journal = createMemoryJournal();
   const sessionId = newId();
   const events = [
     { type: "session.created", payload: { protocolVersion: 1 } },
-    ...history.map((message) => ({
-      type: "message.committed",
-      payload: { message: { id: newId(), role: message.role, content: message.text } },
-    })),
+    ...history.map((message) => {
+      const content =
+        message.images && message.images.length > 0
+          ? [{ type: "text" as const, text: message.text }, ...message.images.map((image) => imageFromDataUrl(image.dataUrl))]
+          : message.text;
+      return {
+        type: "message.committed",
+        payload: { message: { id: newId(), role: message.role, content } },
+      };
+    }),
   ];
   return { journal, sessionId, events };
 }
@@ -183,10 +193,28 @@ async function execute(
   const baseHtml = draft?.html ?? null;
   const history = (await listMessages(input.projectId))
     .filter((message) => message.queued !== true)
-    .map((message) => ({ role: message.role, text: message.text }));
+    .map((message) => ({
+      role: message.role,
+      text: message.text,
+      ...(message.images && message.images.length > 0 ? { images: message.images } : {}),
+    }));
 
   const context = buildContext({ history, userText: input.text, currentHtml: baseHtml });
-  await appendMessage({ projectId: input.projectId, role: "user", text: input.text });
+  let imageParts: ImagePart[] = [];
+  try {
+    imageParts = (input.images ?? []).map((image) => imageFromDataUrl(image.dataUrl));
+  } catch {
+    return {
+      ok: false,
+      error: { code: "IMAGE_INVALID", message: "图片无效或超出限制，请重新添加后再试" },
+    };
+  }
+  await appendMessage({
+    projectId: input.projectId,
+    role: "user",
+    text: input.text,
+    ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
+  });
 
   const baseAdapter = hooks.adapter ?? buildProvider(config!, { signal: hooks.signal });
   const { adapter, lastError } = captureErrors(baseAdapter);
@@ -225,7 +253,10 @@ async function execute(
   const publish = () => hooks.onSteps?.(tracker.steps());
   publish();
 
-  const run = await session.start({ text: context.text });
+  const run = await session.start({
+    text: context.text,
+    ...(imageParts.length > 0 ? { images: imageParts } : {}),
+  });
   const abort = () => run.cancel("user_cancelled");
   hooks.signal?.addEventListener("abort", abort, { once: true });
 

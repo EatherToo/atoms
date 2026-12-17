@@ -103,6 +103,27 @@ describe("runAgent · build", () => {
     expect((await getDraftVersion(projectId))?.html).toContain("<!doctype html>");
   });
 
+  it("forwards user images to the model and persists them on the user message", async () => {
+    await seed();
+    const image = {
+      id: "img-1",
+      mime: "image/png",
+      dataUrl:
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    };
+    const adapter = createScriptedModel([textResponse(`照图修改\n${fullHtml}`)]);
+    const result = await runAgent(
+      { projectId, text: "照这张图修改", mode: "build", images: [image] },
+      { adapter, artifact },
+    );
+    expect(result.ok).toBe(true);
+    const user = (await listMessages(projectId)).find((message) => message.role === "user");
+    expect(user?.images).toEqual([image]);
+    const request = adapter.requests[0]!;
+    expect(JSON.stringify(request.messages)).toContain('"type":"image"');
+    expect(JSON.stringify(request.messages)).toContain("image/png");
+  });
+
   it("persists the final completed verify step on the committed assistant message", async () => {
     await seed();
     const adapter = createScriptedModel([textResponse(`说明\n${fullHtml}`)]);

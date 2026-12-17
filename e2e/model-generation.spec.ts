@@ -55,7 +55,7 @@ function textChunks(content: string, finishReason: string | null): unknown[] {
   return events;
 }
 
-async function mockModelApi(page: Page, maxTokensSeen: number[]): Promise<void> {
+async function mockModelApi(page: Page, maxTokensSeen: number[], chatBodies: unknown[] = []): Promise<void> {
   await page.route(`${MOCK_ORIGIN}/**`, async (route: Route) => {
     const request = route.request();
     if (request.method() === "OPTIONS") {
@@ -75,6 +75,7 @@ async function mockModelApi(page: Page, maxTokensSeen: number[]): Promise<void> 
       const body = request.postDataJSON() as { max_tokens?: number };
       const maxTokens = body.max_tokens ?? 0;
       maxTokensSeen.push(maxTokens);
+      chatBodies.push(body);
       const content =
         maxTokens < 8192
           ? "```html\n<!doctype html><html><head><title>被截断</title></head><body><h1>没有尾巴"
@@ -92,7 +93,8 @@ async function mockModelApi(page: Page, maxTokensSeen: number[]): Promise<void> 
 
 test("auto-fetches the model and generates a full HTML app without a 4K output cutoff", async ({ page }) => {
   const maxTokensSeen: number[] = [];
-  await mockModelApi(page, maxTokensSeen);
+  const chatBodies: unknown[] = [];
+  await mockModelApi(page, maxTokensSeen, chatBodies);
   await page.goto("/");
 
   await page.getByRole("button", { name: /连接模型服务（填写 API URL 与 Key）/ }).click();
@@ -120,6 +122,74 @@ test("auto-fetches the model and generates a full HTML app without a 4K output c
   }
   expect(maxTokensSeen.length).toBeGreaterThan(0);
   expect(maxTokensSeen[0]).toBeGreaterThanOrEqual(8192);
+
+  await page.getByLabel("输入修改要求").evaluate((element) => {
+    const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), (char) => char.charCodeAt(0));
+    const file = new File([bytes], "pasted.png", { type: "image/png" });
+    const data = new DataTransfer();
+    data.items.add(file);
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: data });
+    element.dispatchEvent(event);
+  });
+  await expect(page.getByAltText("待发送图片 1")).toBeVisible();
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  await expect.poll(() => chatBodies.length).toBeGreaterThanOrEqual(2);
+  expect(JSON.stringify(chatBodies[1])).toContain("image_url");
+  await expect(page.getByAltText("用户上传的参考图")).toBeVisible();
+  await expect(page.getByLabel("停止生成")).toHaveCount(0, { timeout: 60_000 });
+  if (process.env.E2E_IMAGE_SCREENSHOT) {
+    await page.screenshot({ path: process.env.E2E_IMAGE_SCREENSHOT, fullPage: false });
+  }
+
+  const [popup] = await Promise.all([
+    page.context().waitForEvent("page"),
+    page.getByLabel("在新窗口打开预览").click(),
+  ]);
+  await popup.waitForLoadState();
+  await popup.waitForTimeout(500);
+  const popupMetrics = await popup.evaluate(() => {
+    const header = document.querySelector("header")?.getBoundingClientRect();
+    const frame = document.querySelector('iframe[title="应用预览"]')?.getBoundingClientRect();
+    return {
+      url: location.pathname,
+      headerHeight: header?.height ?? 0,
+      frameWidth: frame?.width ?? 0,
+      frameHeight: frame?.height ?? 0,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      stylesheets: document.styleSheets.length,
+      inlineStyles: document.querySelectorAll("style").length,
+      externalStylesheets: document.querySelectorAll('link[rel="stylesheet"]').length,
+      classes: document.body.firstElementChild?.className.slice(0, 80) ?? "",
+    };
+  });
+  console.log("popup metrics", popupMetrics);
+  if (process.env.E2E_POPUP_SCREENSHOT) await popup.screenshot({ path: process.env.E2E_POPUP_SCREENSHOT });
+  expect(popupMetrics.inlineStyles).toBeGreaterThan(0);
+  expect(popupMetrics.externalStylesheets).toBe(0);
+  expect(popupMetrics.headerHeight).toBeGreaterThanOrEqual(40);
+  expect(popupMetrics.frameWidth).toBeGreaterThan(popupMetrics.viewportWidth - 80);
+  await popup.close();
+
+  await page.goto(`${page.url()}/preview`);
+  await expect(page.locator('iframe[title="应用预览"]')).toBeVisible();
+  const metrics = await page.evaluate(() => {
+    const header = document.querySelector("header")?.getBoundingClientRect();
+    const frame = document.querySelector('iframe[title="应用预览"]')?.getBoundingClientRect();
+    return {
+      headerHeight: header?.height ?? 0,
+      frameWidth: frame?.width ?? 0,
+      frameHeight: frame?.height ?? 0,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      stylesheets: document.styleSheets.length,
+    };
+  });
+  expect(metrics.stylesheets).toBeGreaterThan(0);
+  expect(metrics.headerHeight).toBeGreaterThanOrEqual(40);
+  expect(metrics.frameWidth).toBeGreaterThan(metrics.viewportWidth - 80);
+  expect(metrics.frameHeight).toBeGreaterThan(metrics.viewportHeight - 150);
 });
 
 test("composer textarea has no second focus outline inside the wrapper", async ({ page }) => {

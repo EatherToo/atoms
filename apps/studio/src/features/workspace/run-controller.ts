@@ -5,6 +5,7 @@ import type { PromptMode } from "../../agent/prompt";
 import { appendMessage, dequeueMessage, removeQueued } from "../../store/messageStore";
 import { readMcpServers } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
+import type { MessageImage } from "../../store/types";
 import { useRunViewStore } from "./run-store";
 
 const controllers = new Map<string, AbortController>();
@@ -12,12 +13,18 @@ const controllers = new Map<string, AbortController>();
 interface PendingPrompt {
   text: string;
   mode: "build" | "plan";
+  images?: MessageImage[];
 }
 
 const pendingPrompts = new Map<string, PendingPrompt>();
 
-export function setPendingPrompt(projectId: string, text: string, mode: "build" | "plan" = "build"): void {
-  pendingPrompts.set(projectId, { text, mode });
+export function setPendingPrompt(
+  projectId: string,
+  text: string,
+  mode: "build" | "plan" = "build",
+  images?: MessageImage[],
+): void {
+  pendingPrompts.set(projectId, { text, mode, ...(images && images.length > 0 ? { images } : {}) });
 }
 
 export function takePendingPrompt(projectId: string): PendingPrompt | undefined {
@@ -36,6 +43,7 @@ export interface ProjectRunOptions {
   mode: PromptMode;
   targetFids?: string[];
   label?: string;
+  images?: MessageImage[];
   onFinish?: (result: RunResult) => void;
 }
 
@@ -77,6 +85,7 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
         mode: options.mode,
         ...(options.targetFids === undefined ? {} : { targetFids: options.targetFids }),
         ...(options.label === undefined ? {} : { label: options.label }),
+        ...(options.images && options.images.length > 0 ? { images: options.images } : {}),
       },
       {
         artifact: artifactProcessor,
@@ -109,9 +118,19 @@ export function stopProjectRun(projectId: string): void {
   controllers.get(projectId)?.abort();
 }
 
-export async function queueProjectMessage(projectId: string, text: string): Promise<boolean> {
+export async function queueProjectMessage(
+  projectId: string,
+  text: string,
+  images?: MessageImage[],
+): Promise<boolean> {
   try {
-    await appendMessage({ projectId, role: "user", text, queued: true });
+    await appendMessage({
+      projectId,
+      role: "user",
+      text,
+      queued: true,
+      ...(images && images.length > 0 ? { images } : {}),
+    });
     return true;
   } catch (error) {
     useUiStore.getState().pushToast({
@@ -127,7 +146,12 @@ export async function drainProjectQueue(projectId: string): Promise<void> {
   const next = await dequeueMessage(projectId);
   if (!next) return;
   await removeQueued(next.id);
-  await startProjectRun({ projectId, text: next.text, mode: "build" });
+  await startProjectRun({
+    projectId,
+    text: next.text,
+    mode: "build",
+    ...(next.images && next.images.length > 0 ? { images: next.images } : {}),
+  });
 }
 
 export async function resumeQueuedRun(projectId: string): Promise<void> {

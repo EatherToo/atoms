@@ -184,7 +184,7 @@ await col.remove(r.id);
 export interface RunInput {
   projectId: string;
   text: string;
-  images?: { mime: string; dataUrl: string }[];
+  images?: { id: string; mime: string; dataUrl: string }[];
   mode: 'build' | 'plan' | 'l2';      // l2 = Design 定向修改（见 07）
   l2Context?: L2Context;              // 仅 mode='l2'
 }
@@ -202,7 +202,7 @@ export async function run(input: RunInput, hooks: RunHooks): Promise<RunResult>
 1. 读 `settings.model` → `buildProvider`；未配置 → 返回 `error.code = 'NO_MODEL'`（UI 打开模型设置）。
 2. 取/建该项目的 `Session`（`createSession`）。
 3. **工具注册**：仅当存在已启用的 MCP 服务器时，把其工具（`mcp__<server>__<tool>`）注册进会话。**不启用** agent-loop 内置的文件 / 终端类工具。
-4. `session.start({ text, images })`；订阅流式增量 → `hooks.onDelta`（驱动步骤卡与「正在生成」指示）。
+4. `session.start({ text, images })`；当前输入图片来自 `input.images`，历史消息图片随 `message.committed` 保留；订阅流式增量 → `hooks.onDelta`（驱动步骤卡与「正在生成」指示）。
 5. 工具调用事件 → `hooks.onToolCall` / `onToolResult` → 生成 `Step(kind:'tool')`。
 6. 流结束 → 取完整文本 → 交 `05` 的产物管线（`processArtifact`）。
 7. 成功 → `commitVersion`（03 §4.1）+ `usage`；失败 → `message.error`，不产生版本。

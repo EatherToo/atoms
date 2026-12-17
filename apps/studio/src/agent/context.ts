@@ -1,11 +1,11 @@
-import type { Message } from "../store/types";
+import type { Message, MessageImage } from "../store/types";
 
 export const MAX_CONTEXT_CHARS = 200_000;
 const MAX_HISTORY_MESSAGES = 8;
 const MAX_HISTORY_TEXT = 2000;
 
 export interface ContextInput {
-  history: Pick<Message, "role" | "text">[];
+  history: Pick<Message, "role" | "text" | "images">[];
   userText: string;
   /** 当前版本完整 HTML；draftVersion === 0 时为 null */
   currentHtml: string | null;
@@ -14,7 +14,7 @@ export interface ContextInput {
 export interface ContextResult {
   /** 拼好的最后一条 user 文本（含 <current_app>） */
   text: string;
-  history: { role: "user" | "assistant"; text: string }[];
+  history: { role: "user" | "assistant"; text: string; images?: MessageImage[] }[];
   trimmed: boolean;
   notice?: string;
 }
@@ -22,7 +22,11 @@ export interface ContextResult {
 function projectHistory(history: ContextInput["history"]): ContextResult["history"] {
   return history
     .slice(-MAX_HISTORY_MESSAGES)
-    .map((message) => ({ role: message.role, text: message.text.slice(0, MAX_HISTORY_TEXT) }));
+    .map((message) => ({
+      role: message.role,
+      text: message.text.slice(0, MAX_HISTORY_TEXT),
+      ...(message.images && message.images.length > 0 ? { images: message.images } : {}),
+    }));
 }
 
 function sizeOf(history: ContextResult["history"], text: string): number {

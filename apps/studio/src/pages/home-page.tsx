@@ -2,13 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowUp, ChevronDown, Plus, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { relativeTime, titleFromPrompt } from "../lib/format";
+import {
+  IMAGE_ACCEPT,
+  appendImageBatch,
+  imageFilesFromClipboard,
+  readImageFile,
+} from "../lib/image-input";
 import { listProjects, createProject } from "../store/projectStore";
 import { readModelConfig, readUiSettings, updateUiSettings } from "../store/settingsStore";
 import { useUiStore } from "../store/uiStore";
 import { setPendingPrompt } from "../features/workspace/run-controller";
-import type { Project } from "../store/types";
+import type { MessageImage, Project } from "../store/types";
 
 const ACCENTS = ["#6C5CE7", "#0EA5E9", "#F97316", "#10B981", "#EC4899", "#8B5CF6"];
 
@@ -55,8 +61,11 @@ export function HomePage() {
   const [mode, setMode] = useState<"build" | "plan">("build");
   const [submitting, setSubmitting] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [pendingImages, setPendingImages] = useState<MessageImage[]>([]);
+  const [readingImages, setReadingImages] = useState(false);
   const composing = useRef(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const el = area.current;
@@ -65,9 +74,37 @@ export function HomePage() {
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
   }, [text]);
 
+  const addImages = async (files: File[]) => {
+    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    if (imageFiles.length === 0) return;
+    setReadingImages(true);
+    try {
+      const loaded: MessageImage[] = [];
+      for (const file of imageFiles) {
+        try {
+          loaded.push(await readImageFile(file));
+        } catch (error) {
+          useUiStore.getState().pushToast({ message: error instanceof Error ? error.message : "读取图片失败" });
+        }
+      }
+      if (loaded.length === 0) return;
+      setPendingImages((current) => {
+        const result = appendImageBatch(current, loaded);
+        if (result.error) useUiStore.getState().pushToast({ message: result.error });
+        return result.images;
+      });
+    } finally {
+      setReadingImages(false);
+    }
+  };
+
+  const removeImage = (id: string) => {
+    setPendingImages((current) => current.filter((image) => image.id !== id));
+  };
+
   const submit = async () => {
     const prompt = text.trim();
-    if (!prompt || submitting) return;
+    if ((!prompt && pendingImages.length === 0) || submitting) return;
     if (!model) {
       useUiStore.getState().openModal("model");
       return;
@@ -75,7 +112,7 @@ export function HomePage() {
     setSubmitting(true);
     try {
       const project = await createProject({ name: titleFromPrompt(prompt), accent: accentFor(prompt) });
-      setPendingPrompt(project.id, prompt, mode);
+      setPendingPrompt(project.id, prompt, mode, pendingImages);
       navigate(`/p/${project.id}`);
     } catch (error) {
       useUiStore.getState().pushToast({ message: error instanceof Error ? error.message : "创建项目失败" });
@@ -96,7 +133,56 @@ export function HomePage() {
       <h1 className="mb-1 text-[36px] font-semibold leading-tight tracking-[-0.02em]">想法进来，应用出去。</h1>
       <p className="mb-6 text-[14px] text-ink-2">用一句话生成可交互的页面，点哪改哪，一键发布。</p>
 
-      <div className="rounded-[20px] border border-line bg-panel p-3 shadow-composer transition focus-within:border-brand/60 focus-within:shadow-[0_0_0_2px_var(--color-brand-soft)]">
+      <div
+        className="rounded-[20px] border border-line bg-panel p-3 shadow-composer transition focus-within:border-brand/60 focus-within:shadow-[0_0_0_2px_var(--color-brand-soft)]"
+        onDragOver={(event) => {
+          if (Array.from(event.dataTransfer.types).includes("Files")) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          const files = Array.from(event.dataTransfer.files);
+          if (files.some((file) => file.type.startsWith("image/"))) {
+            event.preventDefault();
+            void addImages(files);
+          }
+        }}
+      >
+        {pendingImages.length > 0 || readingImages ? (
+          <div className="mb-2 flex flex-wrap items-center gap-2 px-1">
+            {pendingImages.map((image, index) => (
+              <div
+                key={image.id}
+                className="atoms-rise relative h-16 w-16 overflow-hidden rounded-input border border-line bg-sidebar"
+              >
+                <img src={image.dataUrl} alt={`待发送图片 ${index + 1}`} className="h-full w-full object-cover" />
+                <button
+                  type="button"
+                  aria-label={`移除图片 ${index + 1}`}
+                  onClick={() => removeImage(image.id)}
+                  className="absolute right-1 top-1 grid h-4 w-4 place-items-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                >
+                  <X size={10} strokeWidth={1.75} />
+                </button>
+              </div>
+            ))}
+            {readingImages ? (
+              <div className="grid h-16 w-16 place-items-center rounded-input border border-dashed border-line text-ink-3">
+                <Loader2 size={14} className="atoms-spin" />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={IMAGE_ACCEPT}
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            void addImages(files);
+          }}
+        />
         <textarea
           ref={area}
           value={text}
@@ -106,6 +192,13 @@ export function HomePage() {
           }}
           onCompositionEnd={() => {
             composing.current = false;
+          }}
+          onPaste={(event) => {
+            const files = imageFilesFromClipboard(event.clipboardData);
+            if (files.length > 0) {
+              event.preventDefault();
+              void addImages(files);
+            }
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing) {
@@ -121,9 +214,10 @@ export function HomePage() {
         <div className="mt-2 flex items-center justify-between">
           <button
             type="button"
-            disabled
-            title="参考图暂未开放"
-            aria-label="添加参考图"
+            disabled={readingImages}
+            title="添加图片（也支持直接粘贴）"
+            aria-label="添加图片"
+            onClick={() => fileInputRef.current?.click()}
             className="grid h-8 w-8 place-items-center rounded-full text-ink-3 hover:bg-line-soft disabled:opacity-60"
           >
             <Plus size={16} strokeWidth={1.75} />
@@ -165,7 +259,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={() => void submit()}
-              disabled={!text.trim() || submitting}
+              disabled={(!text.trim() && pendingImages.length === 0) || submitting}
               aria-label="发送"
               className="grid h-8 w-8 place-items-center rounded-full bg-[#111114] text-white disabled:bg-[#D4D4D8]"
             >

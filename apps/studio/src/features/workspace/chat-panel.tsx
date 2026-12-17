@@ -8,11 +8,17 @@ import {
   type AppendMessage,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ArrowUp, Mic, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Loader2, Mic, Plus, Sparkles, Square, X } from "lucide-react";
+import {
+  IMAGE_ACCEPT,
+  appendImageBatch,
+  imageFilesFromClipboard,
+  readImageFile,
+} from "../../lib/image-input";
 import { listMessages, listQueued, removeQueued } from "../../store/messageStore";
 import { readModelConfig } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
-import type { Message } from "../../store/types";
+import type { Message, MessageImage } from "../../store/types";
 import { routeFor } from "../workspace/navigation";
 import { StepTimeline, StreamingTurn, ThreadMessageRow, stripArtifactMarkup } from "./message-view";
 import {
@@ -44,6 +50,11 @@ export function ChatPanel({ projectId }: { projectId: string }) {
   const activeRun = useRunViewStore((state) => state.active[projectId]);
   const [now, setNow] = useState(() => Date.now());
   const resumedQueue = useRef(false);
+  const [pendingImages, setPendingImages] = useState<MessageImage[]>([]);
+  const [readingImages, setReadingImages] = useState(false);
+  const pendingImagesRef = useRef<MessageImage[]>([]);
+  pendingImagesRef.current = pendingImages;
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const visible = useMemo(
     () => liveMessages.filter((message) => message.queued !== true && !isHiddenL2Prompt(message.text)),
@@ -62,6 +73,73 @@ export function ChatPanel({ projectId }: { projectId: string }) {
     void resumeQueuedRun(projectId);
   }, [projectId]);
 
+  const clearPendingImages = useCallback(() => {
+    pendingImagesRef.current = [];
+    setPendingImages([]);
+  }, []);
+
+  const addImages = useCallback(async (files: File[]) => {
+    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    if (imageFiles.length === 0) return;
+    setReadingImages(true);
+    try {
+      const loaded: MessageImage[] = [];
+      for (const file of imageFiles) {
+        try {
+          loaded.push(await readImageFile(file));
+        } catch (error) {
+          useUiStore.getState().pushToast({
+            message: error instanceof Error ? error.message : "读取图片失败",
+          });
+        }
+      }
+      if (loaded.length === 0) return;
+      const result = appendImageBatch(pendingImagesRef.current, loaded);
+      if (result.error) useUiStore.getState().pushToast({ message: result.error });
+      pendingImagesRef.current = result.images;
+      setPendingImages(result.images);
+    } finally {
+      setReadingImages(false);
+    }
+  }, []);
+
+  const removePendingImage = useCallback((id: string) => {
+    const next = pendingImagesRef.current.filter((image) => image.id !== id);
+    pendingImagesRef.current = next;
+    setPendingImages(next);
+  }, []);
+
+  const submitMessage = useCallback(
+    async (rawText: string): Promise<boolean> => {
+      const text = rawText.trim();
+      const images = pendingImagesRef.current;
+      if (!text && images.length === 0) return false;
+      if (useUiStore.getState().buildState === "running") {
+        const queued = await queueProjectMessage(projectId, text, images);
+        if (queued) clearPendingImages();
+        return queued;
+      }
+      const model = await readModelConfig();
+      if (!model) {
+        useUiStore.getState().openModal("model");
+        return false;
+      }
+      clearPendingImages();
+      void startProjectRun({
+        projectId,
+        text,
+        mode: "build",
+        ...(images.length > 0 ? { images } : {}),
+      }).then((result) => {
+        if (!result.ok && result.error?.code === "BUSY") {
+          useUiStore.getState().pushToast({ message: result.error.message });
+        }
+      });
+      return true;
+    },
+    [projectId, clearPendingImages],
+  );
+
   const convertMessage = useCallback((raw: Message): ThreadMessageLike => {
     const content = raw.role === "assistant" && raw.artifact ? stripArtifactMarkup(raw.text) : raw.text;
     return {
@@ -75,24 +153,9 @@ export function ChatPanel({ projectId }: { projectId: string }) {
 
   const handleNew = useCallback(
     async (append: AppendMessage) => {
-      const text = appendText(append).trim();
-      if (!text) return;
-      if (useUiStore.getState().buildState === "running") {
-        await queueProjectMessage(projectId, text);
-        return;
-      }
-      const model = await readModelConfig();
-      if (!model) {
-        useUiStore.getState().openModal("model");
-        return;
-      }
-      void startProjectRun({ projectId, text, mode: "build" }).then((result) => {
-        if (!result.ok && result.error?.code === "BUSY") {
-          useUiStore.getState().pushToast({ message: result.error.message });
-        }
-      });
+      await submitMessage(appendText(append));
     },
-    [projectId],
+    [submitMessage],
   );
 
   const runtime = useExternalStoreRuntime<Message>({
@@ -102,10 +165,23 @@ export function ChatPanel({ projectId }: { projectId: string }) {
     isRunning: false,
   });
 
+  const sendWithImages = async () => {
+    const composer = runtime.thread.composer;
+    const text = composer.getState().text;
+    const clearText = pendingImagesRef.current.length > 0;
+    const sent = await submitMessage(text);
+    if (sent && clearText) composer.setText("");
+  };
+
   const retryLast = () => {
     const lastUser = [...liveMessages].reverse().find((message) => message.role === "user" && !message.queued);
     if (!lastUser) return;
-    void startProjectRun({ projectId, text: lastUser.text, mode: "build" });
+    void startProjectRun({
+      projectId,
+      text: lastUser.text,
+      mode: "build",
+      ...(lastUser.images && lastUser.images.length > 0 ? { images: lastUser.images } : {}),
+    });
   };
 
   const callbacks = {
@@ -211,7 +287,16 @@ export function ChatPanel({ projectId }: { projectId: string }) {
                     key={message.id}
                     className="flex items-center gap-2 rounded-button border border-line-soft bg-panel px-2 py-1 text-[11.5px] text-ink-2"
                   >
-                    <span className="min-w-0 flex-1 truncate">{message.text.slice(0, 48)}</span>
+                    {message.images && message.images.length > 0 ? (
+                      <img
+                        src={message.images[0]!.dataUrl}
+                        alt=""
+                        className="h-6 w-6 shrink-0 rounded object-cover"
+                      />
+                    ) : null}
+                    <span className="min-w-0 flex-1 truncate">
+                      {message.text.trim() || `图片 ×${message.images?.length ?? 0}`}
+                    </span>
                     <button
                       type="button"
                       aria-label="移除排队消息"
@@ -233,21 +318,80 @@ export function ChatPanel({ projectId }: { projectId: string }) {
                 event.stopPropagation();
               }
             }}
+            onDragOver={(event) => {
+              if (Array.from(event.dataTransfer.types).includes("Files")) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              const files = Array.from(event.dataTransfer.files);
+              if (files.some((file) => file.type.startsWith("image/"))) {
+                event.preventDefault();
+                void addImages(files);
+              }
+            }}
           >
+            {pendingImages.length > 0 || readingImages ? (
+              <div className="flex flex-wrap items-center gap-2 px-3 pt-2.5">
+                {pendingImages.map((image, index) => (
+                  <div
+                    key={image.id}
+                    className="atoms-rise group relative h-16 w-16 overflow-hidden rounded-input border border-line bg-sidebar"
+                  >
+                    <img
+                      src={image.dataUrl}
+                      alt={`待发送图片 ${index + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`移除图片 ${index + 1}`}
+                      onClick={() => removePendingImage(image.id)}
+                      className="absolute right-1 top-1 grid h-4 w-4 place-items-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                    >
+                      <X size={10} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                ))}
+                {readingImages ? (
+                  <div className="grid h-16 w-16 place-items-center rounded-input border border-dashed border-line text-ink-3">
+                    <Loader2 size={14} className="atoms-spin" />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={IMAGE_ACCEPT}
+              multiple
+              className="hidden"
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                void addImages(files);
+              }}
+            />
             <ComposerPrimitive.Input
               rows={2}
               submitMode="enter"
               placeholder="输入修改要求，Return 排队发送"
               aria-label="输入修改要求"
+              onPaste={(event) => {
+                const files = imageFilesFromClipboard(event.clipboardData);
+                if (files.length > 0) {
+                  event.preventDefault();
+                  void addImages(files);
+                }
+              }}
               className="atoms-composer-input max-h-40 min-h-[44px] w-full resize-none border-0 bg-transparent px-3.5 pt-2.5 text-[13px] leading-relaxed outline-none placeholder:text-ink-3 focus:outline-none"
             />
             <div className="flex items-center justify-between px-2 pb-2 pt-1">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  disabled
-                  title="参考图暂未开放"
-                  aria-label="添加参考图"
+                  disabled={readingImages}
+                  title="添加图片（也支持直接粘贴）"
+                  aria-label="添加图片"
+                  onClick={() => fileInputRef.current?.click()}
                   className="grid h-7 w-7 place-items-center rounded-full text-ink-3 hover:bg-line-soft disabled:opacity-60"
                 >
                   <Plus size={15} strokeWidth={1.75} />
@@ -261,7 +405,7 @@ export function ChatPanel({ projectId }: { projectId: string }) {
                 >
                   <Mic size={15} strokeWidth={1.75} />
                 </button>
-                <span className="ml-1 hidden text-[10.5px] text-ink-3 sm:inline">Enter 发送 · Shift+Enter 换行</span>
+                <span className="ml-1 hidden text-[10.5px] text-ink-3 sm:inline">Enter 发送 · Shift+Enter 换行 · 可粘贴图片</span>
               </div>
               {isRunning ? (
                 <button
@@ -272,6 +416,16 @@ export function ChatPanel({ projectId }: { projectId: string }) {
                   className="grid h-8 w-8 place-items-center rounded-full bg-[#111114] text-white"
                 >
                   <Square size={12} fill="currentColor" strokeWidth={0} />
+                </button>
+              ) : pendingImages.length > 0 ? (
+                <button
+                  type="button"
+                  aria-label="发送"
+                  title="发送"
+                  onClick={() => void sendWithImages()}
+                  className="grid h-8 w-8 place-items-center rounded-full bg-[#111114] text-white"
+                >
+                  <ArrowUp size={16} strokeWidth={2} />
                 </button>
               ) : (
                 <ComposerPrimitive.Send

@@ -44,7 +44,12 @@ export function WorkspaceView({ project }: { project: Project }) {
     useUiStore.getState().setCurrentProject(projectId);
     const pending = takePendingPrompt(projectId);
     if (pending) {
-      void startProjectRun({ projectId, text: pending.text, mode: pending.mode });
+      void startProjectRun({
+        projectId,
+        text: pending.text,
+        mode: pending.mode,
+        ...(pending.images && pending.images.length > 0 ? { images: pending.images } : {}),
+      });
     }
     return () => {
       useDesignStore.getState().reset();
