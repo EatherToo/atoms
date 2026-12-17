@@ -121,3 +121,15 @@ test("auto-fetches the model and generates a full HTML app without a 4K output c
   expect(maxTokensSeen.length).toBeGreaterThan(0);
   expect(maxTokensSeen[0]).toBeGreaterThanOrEqual(8192);
 });
+
+test("composer textarea has no second focus outline inside the wrapper", async ({ page }) => {
+  await page.goto("/");
+  const area = page.getByLabel("描述你想生成的应用");
+  await area.focus();
+  const style = await area.evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return { outlineStyle: computed.outlineStyle, outlineWidth: computed.outlineWidth, boxShadow: computed.boxShadow };
+  });
+  expect(style.outlineStyle === "none" || style.outlineWidth === "0px").toBe(true);
+  expect(style.boxShadow).toBe("none");
+});

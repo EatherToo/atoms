@@ -259,3 +259,8 @@ button:disabled {
   background: var(--color-brand);
   animation: atoms-blink 1s steps(1) infinite;
 }
+
+/* The composer wrapper already shows focus; avoid a second inner rectangle on the textarea. */
+.atoms-composer-input:focus-visible {
+  outline: none !important;
+}

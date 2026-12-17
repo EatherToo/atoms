@@ -239,7 +239,7 @@ export function ChatPanel({ projectId }: { projectId: string }) {
               submitMode="enter"
               placeholder="输入修改要求，Return 排队发送"
               aria-label="输入修改要求"
-              className="max-h-40 min-h-[44px] w-full resize-none border-0 bg-transparent px-3.5 pt-2.5 text-[13px] leading-relaxed outline-none placeholder:text-ink-3 focus:outline-none"
+              className="atoms-composer-input max-h-40 min-h-[44px] w-full resize-none border-0 bg-transparent px-3.5 pt-2.5 text-[13px] leading-relaxed outline-none placeholder:text-ink-3 focus:outline-none"
             />
             <div className="flex items-center justify-between px-2 pb-2 pt-1">
               <div className="flex items-center gap-1">

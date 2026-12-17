@@ -116,7 +116,7 @@ export function HomePage() {
           rows={3}
           placeholder="描述你想生成的应用，例如：一个周末市集摊位预约页，能填姓名和摊位类型…"
           aria-label="描述你想生成的应用"
-          className="max-h-[220px] min-h-[72px] w-full resize-none border-0 bg-transparent px-1 py-1 text-[14px] leading-relaxed outline-none placeholder:text-ink-3 focus:outline-none"
+          className="atoms-composer-input max-h-[220px] min-h-[72px] w-full resize-none border-0 bg-transparent px-1 py-1 text-[14px] leading-relaxed outline-none placeholder:text-ink-3 focus:outline-none"
         />
         <div className="mt-2 flex items-center justify-between">
           <button
