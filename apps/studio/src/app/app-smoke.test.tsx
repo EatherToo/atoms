@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "./app";
 import { db } from "../store/dexie";
 import { useUiStore } from "../store/uiStore";
@@ -36,5 +36,22 @@ describe("App shell", () => {
     render(<App />);
     expect(await screen.findByText("周末市集摊位预约")).toBeTruthy();
     expect(screen.getByText("轻量记账本")).toBeTruthy();
+  });
+
+  it("closes Connectors from its close button and Escape without reopening from the URL", async () => {
+    render(<App />);
+    await screen.findByText("想法进来，应用出去。");
+    act(() => useUiStore.getState().openModal("connectors"));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "关闭 Connectors" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(useUiStore.getState().activeModal).toBeNull();
+    expect(window.location.search).not.toContain("modal=");
+
+    act(() => useUiStore.getState().openModal("connectors"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(useUiStore.getState().activeModal).toBeNull();
   });
 });

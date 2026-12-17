@@ -22,10 +22,10 @@ export function GlobalModals() {
 
   useEffect(() => {
     const raw = searchParams.get("modal");
-    if (raw && (MODALS as string[]).includes(raw) && activeModal !== raw) {
+    if (raw && (MODALS as string[]).includes(raw) && useUiStore.getState().activeModal !== raw) {
       useUiStore.getState().openModal(raw as ModalKind);
     }
-  }, [searchParams, activeModal]);
+  }, [searchParams]);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParams);
@@ -36,30 +36,37 @@ export function GlobalModals() {
     if (current !== next) setSearchParams(params, { replace: true });
   }, [activeModal, searchParams, setSearchParams]);
 
+  const closeActiveModal = () => {
+    closeModal();
+    const params = new URLSearchParams(searchParams);
+    params.delete("modal");
+    setSearchParams(params, { replace: true });
+  };
+
   return (
     <>
       <ConnectorsModal
         open={activeModal === "connectors"}
         onOpenChange={(open) => {
-          if (!open) closeModal();
+          if (!open) closeActiveModal();
         }}
       />
       <ModelDialog
         open={activeModal === "model"}
         onOpenChange={(open) => {
-          if (!open) closeModal();
+          if (!open) closeActiveModal();
         }}
       />
       <UsageDialog
         open={activeModal === "usage"}
         onOpenChange={(open) => {
-          if (!open) closeModal();
+          if (!open) closeActiveModal();
         }}
       />
       <PublishDialog
         open={activeModal === "publish"}
         onOpenChange={(open) => {
-          if (!open) closeModal();
+          if (!open) closeActiveModal();
         }}
         project={project}
       />
