@@ -1,6 +1,6 @@
 import { newId } from "../lib/id";
 import { db } from "./dexie";
-import type { ModelSetting, SettingKey, SettingValues, WorkspaceSetting } from "./types";
+import type { ModelSetting, SettingKey, SettingValues, UiSetting, WorkspaceSetting } from "./types";
 
 export async function readSetting<K extends SettingKey>(key: K): Promise<SettingValues[K] | undefined> {
   const row = await db.settings.get(key);
@@ -50,4 +50,29 @@ export async function ensureWorkspace(): Promise<WorkspaceSetting> {
   const workspace: WorkspaceSetting = { id: newId(), name: "我的工作区" };
   await writeSetting("workspace", workspace);
   return workspace;
+}
+
+export const DEFAULT_UI_SETTINGS: UiSetting = {
+  sidebarCollapsed: false,
+  chatWidth: 360,
+  deviceMode: "desktop",
+  connectorsDismissed: false,
+};
+
+export async function readUiSettings(): Promise<UiSetting> {
+  const stored = await readSetting("ui");
+  return { ...DEFAULT_UI_SETTINGS, ...(stored ?? {}) };
+}
+
+export async function updateUiSettings(patch: Partial<UiSetting>): Promise<UiSetting> {
+  const next = { ...(await readUiSettings()), ...patch };
+  await writeSetting("ui", next);
+  return next;
+}
+
+export async function updateWorkspaceName(name: string): Promise<WorkspaceSetting> {
+  const current = await ensureWorkspace();
+  const next = { ...current, name };
+  await writeSetting("workspace", next);
+  return next;
 }

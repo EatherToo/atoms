@@ -90,3 +90,38 @@ export function publishButtonState(project: Project): PublishButtonState {
   if (project.publishedSlug === undefined || project.publishedVersion === undefined) return "publish";
   return project.draftVersion > project.publishedVersion ? "update" : "up-to-date";
 }
+
+/** Copy local content only; the copy is never connected to the original's published URL. */
+export async function duplicateProject(projectId: string): Promise<Project | undefined> {
+  const source = await db.projects.get(projectId);
+  if (!source) return undefined;
+  const id = newId();
+  const timestamp = nowIso();
+  const project: Project = {
+    id,
+    name: `${source.name} 副本`,
+    accent: source.accent,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    draftVersion: source.draftVersion,
+    ...(source.templateId === undefined ? {} : { templateId: source.templateId }),
+  };
+
+  await db.transaction("rw", [db.projects, db.versions, db.messages, db.appData], async () => {
+    await db.projects.put(project);
+    const versions = await db.versions.where("projectId").equals(projectId).toArray();
+    await db.versions.bulkPut(
+      versions.map((version) => ({ ...version, id: `${id}:${version.n}`, projectId: id })),
+    );
+    const messages = await db.messages.where("projectId").equals(projectId).toArray();
+    await db.messages.bulkPut(
+      messages.map((message) => ({ ...message, id: newId(), projectId: id })),
+    );
+    const records = await db.appData
+      .where("[projectId+collection]")
+      .between([projectId, ""], [projectId, "\uffff"])
+      .toArray();
+    await db.appData.bulkPut(records.map((record) => ({ ...record, projectId: id })));
+  });
+  return project;
+}

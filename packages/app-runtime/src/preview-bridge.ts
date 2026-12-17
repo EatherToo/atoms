@@ -205,6 +205,10 @@ export function installPreviewBridge(): () => void {
       case "nav": {
         const page = message.page;
         if (typeof page !== "string") break;
+        if (page === "__top__") {
+          win.scrollTo({ top: 0, behavior: "smooth" });
+          break;
+        }
         for (const candidate of Array.from(doc.querySelectorAll("[data-page]"))) {
           if (candidate.getAttribute("data-page") !== page) continue;
           const scrollIntoView = (candidate as Element & {
