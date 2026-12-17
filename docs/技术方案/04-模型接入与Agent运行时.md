@@ -90,6 +90,7 @@ export function mapProviderError(err: unknown): { code: string; message: string;
 
 - 单文件，**不超过 48KB**。CSS 放 `<style>`，JS 放 `</body>` 前的 `<script>`；图片全部内联 SVG / CSS 渐变 / emoji。
 - 不引外部 CDN / 字体 / 图片 / 接口。
+- 生成的应用不能访问 Studio 的模型设置 / Connector / API Key，不存在 `atoms.connector`、`atoms.ai` 等接口；用户要「接大模型聊天」时只能做本地规则演示，并须明确说明不能运行时调用模型。
 - 不用 `fetch` / `XMLHttpRequest` / `WebSocket` / `EventSource` / `alert` / `confirm` / `prompt`。
 - 所有表单 `submit` 里 `preventDefault()`。
 - 移动端响应式（≤480px 单列）；键盘可操作；明确的空态与错误提示。

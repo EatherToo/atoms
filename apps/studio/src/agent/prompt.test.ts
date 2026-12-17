@@ -15,6 +15,12 @@ describe("buildSystemPrompt", () => {
     }
   });
 
+  it("states that generated apps cannot access Studio model connectors", () => {
+    expect(prompt).toContain("atoms.connector");
+    expect(prompt).toContain("不能访问 Studio 的模型设置");
+    expect(prompt).toContain("生成产物只能做本地演示");
+  });
+
   it("requires data-fid and data-page markers", () => {
     expect(prompt).toContain("data-fid");
     expect(prompt).toContain("data-page");

@@ -17,6 +17,10 @@ const APP_CONSTRAINTS = `## 应用约束
 - 所有表单 \`submit\` 里 \`preventDefault()\`。
 - 移动端响应式（≤480px 单列）；键盘可操作；明确的空态与错误提示。`;
 
+const MODEL_BOUNDARY = `## 模型与 Connector 边界
+- 生成的应用运行在无网络的 iframe，不能访问 Studio 的模型设置、Connector 或 API Key；不存在 \`atoms.connector\`、\`atoms.ai\` 等接口。
+- 不要伪称「检测到 Connector 大模型」或承诺运行时接入模型。用户要求接入大模型做聊天时，明确说明生成产物只能做本地演示，并用内置规则 / 剧本 / 本地数据实现可用的聊天；真实模型接入需要另建服务端。`;
+
 const MARKERS = `## 标记契约
 - 每个可交互或语义元素带唯一 \`data-fid="kebab-case"\`（如 \`cta-book\`、\`field-name\`、\`btn-delete\`）。
 - 独立视图 / 区块带 \`data-page="中文名"\`。
@@ -80,7 +84,7 @@ const PLAN_CONTRACT = `## 输出契约：仅规划模式
 只输出页面结构 / 交互 / 数据模型方案，**不输出** HTML 代码块，**不输出** patch。`;
 
 export function buildSystemPrompt(options: SystemPromptOptions): string {
-  const sections: string[] = [ROLE, APP_CONSTRAINTS, MARKERS, DATA_CONTRACT];
+  const sections: string[] = [ROLE, APP_CONSTRAINTS, MODEL_BOUNDARY, MARKERS, DATA_CONTRACT];
 
   if (options.mode === "plan") {
     sections.push(PLAN_CONTRACT);

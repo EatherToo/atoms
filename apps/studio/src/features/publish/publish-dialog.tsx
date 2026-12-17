@@ -104,8 +104,8 @@ export function PublishDialog({
   }, [open, preview.bytes]);
 
   useEffect(() => {
-    if (savedKey !== undefined) setKeyInput(savedKey);
-  }, [savedKey]);
+    if (!editingKey && savedKey !== undefined) setKeyInput(savedKey);
+  }, [savedKey, editingKey]);
 
   useEffect(() => {
     if (!open || !project?.publishedSlug) {
