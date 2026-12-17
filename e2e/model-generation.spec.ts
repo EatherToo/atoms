@@ -115,6 +115,9 @@ test("auto-fetches the model and generates a full HTML app without a 4K output c
   await expect(page.frameLocator('iframe[title="应用预览"]').getByRole("heading", { name: "模拟周末市集" })).toBeVisible({
     timeout: 60_000,
   });
+  if (process.env.E2E_SCREENSHOT) {
+    await page.screenshot({ path: process.env.E2E_SCREENSHOT, fullPage: false });
+  }
   expect(maxTokensSeen.length).toBeGreaterThan(0);
   expect(maxTokensSeen[0]).toBeGreaterThanOrEqual(8192);
 });

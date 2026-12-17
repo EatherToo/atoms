@@ -2,7 +2,7 @@ import { openSession } from "@atoms/agent-loop";
 import type { AgentTool, ModelAdapter } from "@atoms/agent-loop";
 import { createMemoryJournal } from "@atoms/agent-loop";
 import { newId } from "../lib/id";
-import { appendMessage, listMessages } from "../store/messageStore";
+import { appendMessage, listMessages, updateMessage } from "../store/messageStore";
 import { getProject } from "../store/projectStore";
 import { readModelConfig } from "../store/settingsStore";
 import type { MessageError, Step, VersionMeta, VersionSource } from "../store/types";
@@ -418,6 +418,7 @@ async function execute(
   });
   tracker.onVerified();
   publish();
+  await updateMessage(assistant.id, { steps: tracker.steps() });
 
   const project = await getProject(input.projectId);
   return { ok: true, versionN: version.n, ...(project ? {} : {}) };

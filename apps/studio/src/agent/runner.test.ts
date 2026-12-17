@@ -103,6 +103,17 @@ describe("runAgent · build", () => {
     expect((await getDraftVersion(projectId))?.html).toContain("<!doctype html>");
   });
 
+  it("persists the final completed verify step on the committed assistant message", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse(`说明\n${fullHtml}`)]);
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+    const assistant = (await listMessages(projectId)).at(-1);
+    expect(assistant?.artifact?.versionN).toBe(1);
+    const verify = assistant?.steps?.find((step) => step.phase === "verify");
+    expect(verify?.status).toBe("done");
+    expect(assistant?.steps?.some((step) => step.status === "running")).toBe(false);
+  });
+
   it("stores the user message and the assistant reply with its artifact", async () => {
     await seed();
     const adapter = createScriptedModel([textResponse(`说明\n${fullHtml}`)]);

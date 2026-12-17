@@ -162,3 +162,100 @@ button:disabled {
 .atoms-code-line-text {
   white-space: pre;
 }
+
+@keyframes atoms-rise {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.atoms-rise {
+  animation: atoms-rise 220ms ease-out both;
+}
+
+@keyframes atoms-pulse-dot {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+.atoms-pulse-dot {
+  animation: atoms-pulse-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes atoms-dot-bounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.atoms-dots > span {
+  display: inline-block;
+  animation: atoms-dot-bounce 1.25s ease-in-out infinite;
+}
+
+.atoms-dots > span:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.atoms-dots > span:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+@keyframes atoms-progress {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(270%);
+  }
+}
+
+.atoms-progress-track {
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(108, 92, 231, 0.12);
+}
+
+.atoms-progress-bar {
+  width: 42%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(108, 92, 231, 0.25), var(--color-brand));
+  animation: atoms-progress 1.4s ease-in-out infinite;
+}
+
+@keyframes atoms-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.atoms-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background: var(--color-brand);
+  animation: atoms-blink 1s steps(1) infinite;
+}
