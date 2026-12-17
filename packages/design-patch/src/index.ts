@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./dom";
 export * from "./element-map";
+export * from "./element-context";
 export * from "./html";
 export * from "./css-utils";
 export * from "./l1";
