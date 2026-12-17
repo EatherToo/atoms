@@ -1,0 +1,26 @@
+{
+  "name": "@atoms/agent-loop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./core": { "types": "./dist/core.d.ts", "import": "./dist/core.js" },
+    "./browser": { "types": "./dist/browser.d.ts", "import": "./dist/browser.js" },
+    "./node": { "types": "./dist/node.d.ts", "node": "./dist/node.js" },
+    "./skills": { "types": "./dist/skills.d.ts", "import": "./dist/skills.js" },
+    "./mcp": { "types": "./dist/mcp.d.ts", "import": "./dist/mcp.js" },
+    "./node/mcp": { "types": "./dist/node-mcp.d.ts", "node": "./dist/node-mcp.js" },
+    "./testing": { "types": "./dist/testing.d.ts", "import": "./dist/testing.js" },
+    "./providers": { "types": "./dist/providers.d.ts", "import": "./dist/providers.js" },
+    "./images": { "types": "./dist/images.d.ts", "import": "./dist/images.js" }
+  },
+  "scripts": { "typecheck": "tsc -p tsconfig.json", "build": "tsup" },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "acorn": "^8.15.0",
+    "ajv": "^8.17.1",
+    "yaml": "^2.8.0"
+  }
+}
