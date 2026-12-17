@@ -82,6 +82,14 @@ async function mockModelApi(page: Page, maxTokensSeen: number[], chatBodies: unk
         return;
       }
       const maxTokens = body.max_tokens ?? 0;
+      if (maxTokens === 16384) {
+        await route.fulfill({
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "text/event-stream; charset=utf-8" },
+          body: sse(textChunks("你好，我是陪伴模型", "stop")),
+        });
+        return;
+      }
       maxTokensSeen.push(maxTokens);
       chatBodies.push(body);
       const content =
@@ -129,6 +137,15 @@ test("auto-fetches the model and generates a full HTML app without a 4K output c
     await page.screenshot({ path: process.env.E2E_SCREENSHOT, fullPage: false });
   }
   await expect(page.getByText("周末市集预约").first()).toBeVisible({ timeout: 10_000 });
+  const aiReply = await page
+    .frameLocator('iframe[title="应用预览"]')
+    .locator("body")
+    .evaluate(async () =>
+      (window as unknown as { atoms: { ai: { chat: (messages: unknown[]) => Promise<string> } } }).atoms.ai.chat([
+        { role: "user", content: "你好" },
+      ]),
+    );
+  expect(aiReply).toBe("你好，我是陪伴模型");
   expect(maxTokensSeen.length).toBeGreaterThan(0);
   expect(maxTokensSeen[0]).toBe(393216);
 

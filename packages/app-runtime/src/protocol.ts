@@ -86,6 +86,22 @@ export interface DbReqMessage {
   args: Record<string, unknown>;
 }
 
+export const AI_CHAT_ROLES = ["system", "user", "assistant"] as const;
+export type AiChatRole = (typeof AI_CHAT_ROLES)[number];
+
+export interface AiChatMessage {
+  role: AiChatRole;
+  content: string;
+}
+
+/** Generated app (Studio preview only) → host: ask the configured model for a reply. */
+export interface AiReqMessage {
+  source: typeof ATOMS_APP_SOURCE;
+  type: "ai:req";
+  id: string;
+  messages: AiChatMessage[];
+}
+
 export type AtomsAppMessage =
   | ReadyMessage
   | DesignHoverMessage
@@ -93,7 +109,8 @@ export type AtomsAppMessage =
   | DesignClearMessage
   | DesignExitRequestMessage
   | ConsoleMessage
-  | DbReqMessage;
+  | DbReqMessage
+  | AiReqMessage;
 
 export interface DesignModeMessage {
   source: typeof ATOMS_HOST_SOURCE;
@@ -130,6 +147,24 @@ export interface DbResErrorMessage {
 
 export type DbResMessage = DbResOkMessage | DbResErrorMessage;
 
+export interface AiResOkMessage {
+  source: typeof ATOMS_HOST_SOURCE;
+  type: "ai:res";
+  id: string;
+  ok: true;
+  text: string;
+}
+
+export interface AiResErrorMessage {
+  source: typeof ATOMS_HOST_SOURCE;
+  type: "ai:res";
+  id: string;
+  ok: false;
+  error: { code: string; message: string };
+}
+
+export type AiResMessage = AiResOkMessage | AiResErrorMessage;
+
 export interface PingMessage {
   source: typeof ATOMS_HOST_SOURCE;
   type: "ping";
@@ -141,6 +176,7 @@ export type AtomsHostMessage =
   | DesignExitMessage
   | NavMessage
   | DbResMessage
+  | AiResMessage
   | PingMessage;
 
 export type AtomsMessage = AtomsAppMessage | AtomsHostMessage;
@@ -153,6 +189,7 @@ export const ATOMS_APP_MESSAGE_TYPES = [
   "design:exit-request",
   "console",
   "db:req",
+  "ai:req",
 ] as const;
 
 export const ATOMS_HOST_MESSAGE_TYPES = [
@@ -160,6 +197,7 @@ export const ATOMS_HOST_MESSAGE_TYPES = [
   "design:exit",
   "nav",
   "db:res",
+  "ai:res",
   "ping",
 ] as const;
 
@@ -229,6 +267,46 @@ export function isDbResMessage(value: unknown): value is DbResMessage {
   );
 }
 
+function isAiChatMessage(value: unknown): value is AiChatMessage {
+  return (
+    isRecord(value) &&
+    typeof value.role === "string" &&
+    (AI_CHAT_ROLES as readonly string[]).includes(value.role) &&
+    typeof value.content === "string"
+  );
+}
+
+export function isAiReqMessage(value: unknown): value is AiReqMessage {
+  return (
+    isRecord(value) &&
+    value.source === ATOMS_APP_SOURCE &&
+    value.type === "ai:req" &&
+    typeof value.id === "string" &&
+    Array.isArray(value.messages) &&
+    value.messages.length > 0 &&
+    value.messages.length <= 32 &&
+    value.messages.every(isAiChatMessage)
+  );
+}
+
+export function isAiResMessage(value: unknown): value is AiResMessage {
+  if (
+    !isRecord(value) ||
+    value.source !== ATOMS_HOST_SOURCE ||
+    value.type !== "ai:res" ||
+    typeof value.id !== "string" ||
+    typeof value.ok !== "boolean"
+  ) {
+    return false;
+  }
+  if (value.ok) return typeof value.text === "string";
+  return (
+    isRecord(value.error) &&
+    typeof value.error.code === "string" &&
+    typeof value.error.message === "string"
+  );
+}
+
 export function isAtomsAppMessage(value: unknown): value is AtomsAppMessage {
   if (!isRecord(value) || value.source !== ATOMS_APP_SOURCE) return false;
   switch (value.type) {
@@ -267,6 +345,8 @@ export function isAtomsAppMessage(value: unknown): value is AtomsAppMessage {
         typeof value.collection === "string" &&
         isRecord(value.args)
       );
+    case "ai:req":
+      return isAiReqMessage(value);
     default:
       return false;
   }
@@ -285,6 +365,8 @@ export function isAtomsHostMessage(value: unknown): value is AtomsHostMessage {
       return typeof value.id === "string";
     case "db:res":
       return isDbResMessage(value);
+    case "ai:res":
+      return isAiResMessage(value);
     default:
       return false;
   }

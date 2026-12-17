@@ -87,14 +87,14 @@ function validateFix(reason: string, targetFids: string[]): string {
 }
 
 function connectorBoundaryIssue(html: string): string | undefined {
-  if (/\batoms\s*(?:\?\.|\.)\s*(?:connectors?|ai|llm|models?|chat)\b/i.test(html)) {
-    return "生成的应用使用了不存在的 atoms.connector / atoms.ai 接口";
+  if (/\batoms\s*(?:\?\.|\.)\s*(?:connectors?|llm|models?|chat)\b/i.test(html)) {
+    return "生成的应用使用了不存在的 connector API";
   }
   return undefined;
 }
 
 function connectorBoundaryFix(reason: string): string {
-  return `${reason}。生成的应用不能访问 Studio 的模型设置、Connector 或 API Key，也不能在运行时调用大模型。请删除这些探测和提示，把聊天改成纯本地规则/剧本演示，并在说明中明确这一点。`;
+  return `${reason}。需要聊天时只能调用 atoms.ai.chat(messages)（仅 Studio 预览有效），并处理发布后没有 atoms.ai 时的本地台词回退；不要扫描或声称存在其它 connector / 应用设置入口。`;
 }
 
 function attemptFromHtml(html: string, input: ArtifactInput): AttemptResult {

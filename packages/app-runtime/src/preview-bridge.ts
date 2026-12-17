@@ -3,10 +3,12 @@ import type { DbErrorCode } from "./engine/names.js";
 import type { AtomsDbRecord } from "./engine/index.js";
 import type {
   AtomsCollection,
+  AtomsAiApi,
   AtomsDbApi,
   AtomsInc,
   AtomsIncOptions,
 } from "./api.js";
+import type { AiChatMessage } from "./protocol.js";
 
 interface PendingRequest {
   resolve: (value: unknown) => void;
@@ -15,8 +17,10 @@ interface PendingRequest {
 }
 
 const RPC_TIMEOUT_MS = 5000;
+const AI_RPC_TIMEOUT_MS = 240_000;
 const MAX_CONSOLE_MESSAGES = 20;
 const MAX_CONSOLE_CHARS = 500;
+
 
 export function installPreviewBridge(): () => void {
   if (typeof window === "undefined" || typeof document === "undefined") {
@@ -26,7 +30,7 @@ export function installPreviewBridge(): () => void {
   const doc = document;
   const holder = win as unknown as {
     __atomsBridgeCleanup?: () => void;
-    atoms?: { db?: unknown };
+    atoms?: { db?: unknown; ai?: unknown };
   };
   if (typeof holder.__atomsBridgeCleanup === "function") holder.__atomsBridgeCleanup();
 
@@ -69,6 +73,27 @@ export function installPreviewBridge(): () => void {
         clearTimeout(timer);
         pending.delete(id);
         reject(new AtomsDbError("DB_VALIDATION", "请求无法序列化"));
+      }
+    });
+  }
+
+  function aiChat(messages: readonly AiChatMessage[]): Promise<string> {
+    return new Promise((resolve, reject) => {
+      requestSequence++;
+      const id = `a${Date.now().toString(36)}${requestSequence.toString(36)}${Math.random()
+        .toString(36)
+        .slice(2, 6)}`;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new AtomsDbError("AI_TIMEOUT" as DbErrorCode, "请求超时"));
+      }, AI_RPC_TIMEOUT_MS);
+      pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
+      try {
+        win.parent.postMessage({ source: "atoms-app", type: "ai:req", id, messages }, "*");
+      } catch {
+        clearTimeout(timer);
+        pending.delete(id);
+        reject(new AtomsDbError("AI_INVALID_REQUEST" as DbErrorCode, "请求无法序列化"));
       }
     });
   }
@@ -221,7 +246,9 @@ export function installPreviewBridge(): () => void {
         }
         break;
       }
-      case "db:res": {
+      case "db:res":
+      case "ai:res": {
+        const isAi = message.type === "ai:res";
         const id = message.id;
         if (typeof id !== "string") break;
         const waiting = pending.get(id);
@@ -229,16 +256,17 @@ export function installPreviewBridge(): () => void {
         pending.delete(id);
         clearTimeout(waiting.timer);
         if (message.ok === true) {
-          waiting.resolve(message.data);
+          waiting.resolve(isAi ? (message as { text?: unknown }).text : (message as { data?: unknown }).data);
         } else {
           const error = (
             typeof message.error === "object" && message.error !== null ? message.error : {}
           ) as { code?: unknown; message?: unknown };
-          const code = typeof error.code === "string" ? error.code : "DB_VALIDATION";
+          const code =
+            typeof error.code === "string" ? error.code : isAi ? "AI_PROVIDER_ERROR" : "DB_VALIDATION";
           waiting.reject(
             new AtomsDbError(
               code as DbErrorCode,
-              typeof error.message === "string" ? error.message : "数据请求失败",
+              typeof error.message === "string" ? error.message : isAi ? "请求失败" : "数据请求失败",
             ),
           );
         }
@@ -379,6 +407,8 @@ export function installPreviewBridge(): () => void {
   const db: AtomsDbApi = { collection: makeCollection, inc };
   holder.atoms = holder.atoms ?? {};
   holder.atoms.db = db;
+  const ai: AtomsAiApi = { chat: aiChat };
+  holder.atoms.ai = ai;
 
   const cleanup = (): void => {
     win.removeEventListener("message", onMessage);

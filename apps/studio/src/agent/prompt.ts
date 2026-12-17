@@ -17,9 +17,23 @@ const APP_CONSTRAINTS = `## 应用约束
 - 所有表单 \`submit\` 里 \`preventDefault()\`。
 - 移动端响应式（≤480px 单列）；键盘可操作；明确的空态与错误提示。`;
 
-const MODEL_BOUNDARY = `## 模型与 Connector 边界
-- 生成的应用运行在无网络的 iframe，不能访问 Studio 的模型设置、Connector 或 API Key；不存在 \`atoms.connector\`、\`atoms.ai\` 等接口。
-- 不要伪称「检测到 Connector 大模型」或承诺运行时接入模型。用户要求接入大模型做聊天时，明确说明生成产物只能做本地演示，并用内置规则 / 剧本 / 本地数据实现可用的聊天；真实模型接入需要另建服务端。`;
+const MODEL_BOUNDARY = `## 大模型聊天（Studio 预览可用）
+- 用户要让生成的应用接入大模型聊天时，直接使用宿主提供的 \`atoms.ai.chat(messages)\`；它使用用户在 Studio → Connectors → 模型服务 配置的模型，无需也不要读取 API Key。
+\`\`\`js
+try {
+  const reply = await atoms.ai.chat([
+    { role: 'system', content: '你是…' },
+    { role: 'user', content: '用户这句话' },
+  ]);
+  // reply 是模型返回的文本
+} catch (err) {
+  // err.code: AI_NOT_CONFIGURED | AI_TIMEOUT | AI_ABORTED | AI_EMPTY_REPLY | AI_PROVIDER_ERROR | AI_INVALID_REQUEST
+  // 显示可读提示并回退到本地台词
+}
+\`\`\`
+- messages 仅支持 system / user / assistant 文本，最多 32 条、总计最多 32000 字符；调用为非流式，等待期间显示「思考中」并禁用发送按钮。
+- \`atoms.ai\` 只在 Studio 预览中提供，发布后的页面没有这个接口。调用必须 try/catch，失败时保留本地台词回复并提示可读原因。
+- 不要使用 \`atoms.connector\`、扫描 window.parent，或声称存在「应用设置」里绑定模型的入口；没有其它 connector API。`;
 
 const MARKERS = `## 标记契约
 - 每个可交互或语义元素带唯一 \`data-fid="kebab-case"\`（如 \`cta-book\`、\`field-name\`、\`btn-delete\`）。

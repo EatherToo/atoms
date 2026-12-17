@@ -74,7 +74,7 @@
 ## 必须保持的业务边界
 
 - **LLM 接入**：用户自填 API URL + Key + Model，浏览器直连；无服务端模型代理。API Key 只存本机 IndexedDB（`settings.model`），**永不**进入 `messages`、`versions`、`appData`、发布 HTML、导出文件、项目导出 JSON、日志或报告。
-- **产物**：单文件 HTML（内联 CSS/JS）≤ 48KB；发布打包后 ≤ 64KB。生成应用禁止 `fetch` / `XHR` / `WebSocket` / `EventSource`，数据只经 `atoms.db`。
+- **产物**：单文件 HTML（内联 CSS/JS）≤ 48KB；发布打包后 ≤ 64KB。生成应用禁止 `fetch` / `XHR` / `WebSocket` / `EventSource`，数据只经 `atoms.db`。Studio 预览额外提供宿主桥 `atoms.ai.chat(messages)`（宿主代调 `settings.model`，Key 不进 iframe；发布/导出产物没有该接口，生成代码必须回退）。
 - **沙箱**：预览 `iframe sandbox="allow-scripts allow-forms allow-modals allow-popups"`，**不含** `allow-same-origin`，CSP `connect-src 'none'`；发布页 CSP 仅 `connect-src 'self'`。
 - **三端一致**：预览（IndexedDB）/ 发布（D1）/ 导出（localStorage）共用同一套纯函数；云端 `where` 下推 SQL、`count` 用 `COUNT(*)`，**业务字段排序不下推**（取过滤后的行后内存排序，R3）。
 - **名称与原子操作**：集合名 `COLLECTION_RE = /^[a-z][a-z0-9_]{0,31}$/`；字段名 `FIELD_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/`，保留字段 `{id, createdAt, updatedAt}`（R2）。`$inc` 条件必须写成 `json_type(...) IS NULL OR json_type(...) IN ('null','integer','real')`，并区分「字段类型不可增减」与「低于最小值」。

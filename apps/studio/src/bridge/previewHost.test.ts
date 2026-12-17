@@ -4,6 +4,7 @@ import { ATOMS_HOST_SOURCE } from "@atoms/app-runtime/protocol";
 import { getConsoleState, useConsoleStore } from "./consoleStore";
 import { createPreviewHost } from "./previewHost";
 import type { PreviewDbRequest, PreviewDbResponse } from "./previewDbHandler";
+import type { PreviewAiRequest, PreviewAiResponse } from "./previewAiHandler";
 
 const HTML = `<!doctype html><html><head><title>x</title></head><body><h1 data-fid="t">Hi</h1></body></html>`;
 
@@ -153,6 +154,71 @@ describe("previewHost", () => {
     );
     expect(handler).toHaveBeenCalledTimes(1);
     host.dispose();
+  });
+
+  it("routes ai:req to the ai handler and posts the reply", async () => {
+    const aiHandler = vi.fn(
+      async (_projectId: string, _request: PreviewAiRequest, _signal: AbortSignal): Promise<PreviewAiResponse> => ({
+        ok: true,
+        text: "你好呀",
+      }),
+    );
+    const host = createPreviewHost({ aiHandler });
+    const iframe = makeIframe();
+    const post = vi.spyOn(iframe.contentWindow!, "postMessage").mockImplementation(() => {});
+    host.mount(iframe, "p1", 1);
+    fromApp(iframe, {
+      type: "ai:req",
+      id: "a1",
+      messages: [{ role: "user", content: "你好" }],
+    });
+    await vi.waitFor(() => expect(aiHandler).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        expect.objectContaining({ source: ATOMS_HOST_SOURCE, type: "ai:res", id: "a1", ok: true, text: "你好呀" }),
+        "*",
+      ),
+    );
+    expect(aiHandler.mock.calls[0]![0]).toBe("p1");
+    expect(aiHandler.mock.calls[0]![1].messages).toEqual([{ role: "user", content: "你好" }]);
+
+    post.mockClear();
+    aiHandler.mockResolvedValueOnce({ ok: false, error: { code: "AI_NOT_CONFIGURED", message: "尚未配置模型" } });
+    fromApp(iframe, {
+      type: "ai:req",
+      id: "a2",
+      messages: [{ role: "user", content: "再来一次" }],
+    });
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: ATOMS_HOST_SOURCE,
+          type: "ai:res",
+          id: "a2",
+          ok: false,
+          error: { code: "AI_NOT_CONFIGURED", message: "尚未配置模型" },
+        }),
+        "*",
+      ),
+    );
+    host.dispose();
+  });
+
+  it("aborts an in-flight ai request when the preview host is disposed", async () => {
+    let signal: AbortSignal | undefined;
+    const aiHandler = vi.fn(
+      (_projectId: string, _request: PreviewAiRequest, requestSignal: AbortSignal) => {
+        signal = requestSignal;
+        return new Promise<PreviewAiResponse>(() => {});
+      },
+    );
+    const host = createPreviewHost({ aiHandler });
+    const iframe = makeIframe();
+    host.mount(iframe, "p1", 1);
+    fromApp(iframe, { type: "ai:req", id: "a1", messages: [{ role: "user", content: "你好" }] });
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    host.dispose();
+    expect(signal?.aborted).toBe(true);
   });
 
   it("fires a console error when the app is not ready within 5s", () => {

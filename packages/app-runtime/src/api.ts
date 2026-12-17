@@ -1,4 +1,5 @@
 import type { AtomsDbQuery, AtomsDbRecord, QueryValue } from "./engine/index.js";
+import type { AiChatMessage } from "./protocol.js";
 
 export interface AtomsCollection {
   list(query?: AtomsDbQuery): Promise<AtomsDbRecord[]>;
@@ -23,8 +24,14 @@ export interface AtomsDbApi {
   inc(n: number, opts?: AtomsIncOptions): AtomsInc;
 }
 
+export interface AtomsAiApi {
+  /** Ask the Studio-configured model for one text reply. Preview host only. */
+  chat(messages: readonly AiChatMessage[]): Promise<string>;
+}
+
 export interface AtomsAppGlobal {
   db: AtomsDbApi;
+  ai?: AtomsAiApi;
 }
 
 export interface StorageLike {

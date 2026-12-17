@@ -5,6 +5,7 @@ import {
 } from "@atoms/app-runtime/protocol";
 import type {
   AtomsAppMessage,
+  AiReqMessage,
   AtomsHostMessage,
   DbReqMessage,
   DesignHoverMessage,
@@ -13,6 +14,11 @@ import type {
 import { COLLECTION_RE } from "@atoms/app-runtime/engine";
 import { clearConsole, pushConsoleEntry, resetConsole } from "./consoleStore";
 import { handlePreviewDbRequest, type PreviewDbRequest, type PreviewDbResponse } from "./previewDbHandler";
+import {
+  handlePreviewAiRequest,
+  type PreviewAiRequest,
+  type PreviewAiResponse,
+} from "./previewAiHandler";
 import type { DesignHover, DesignSelection } from "./designBridge";
 
 export interface PreviewHostOptions {
@@ -23,6 +29,11 @@ export interface PreviewHostOptions {
   onReady?: () => void;
   onConsole?: (entry: { level: "error" | "warn"; message: string; ts: number }) => void;
   dbHandler?: (projectId: string, req: PreviewDbRequest) => Promise<PreviewDbResponse>;
+  aiHandler?: (
+    projectId: string,
+    request: PreviewAiRequest,
+    signal: AbortSignal,
+  ) => Promise<PreviewAiResponse>;
   window?: Pick<Window, "addEventListener" | "removeEventListener">;
   readyTimeoutMs?: number;
   now?: () => number;
@@ -54,6 +65,7 @@ function byteLength(value: unknown): number {
 export function createPreviewHost(options: PreviewHostOptions = {}): PreviewHost {
   const targetWindow = options.window ?? window;
   const dbHandler = options.dbHandler ?? handlePreviewDbRequest;
+  const aiHandler = options.aiHandler ?? handlePreviewAiRequest;
   const readyTimeoutMs = options.readyTimeoutMs ?? 5000;
   const now = options.now ?? Date.now;
 
@@ -65,6 +77,7 @@ export function createPreviewHost(options: PreviewHostOptions = {}): PreviewHost
   let designOn = false;
   let disposed = false;
   const pending = new Set<string>();
+  const aiControllers = new Map<string, AbortController>();
 
   function post(message: AtomsHostMessage): void {
     const target = iframe?.contentWindow;
@@ -175,6 +188,43 @@ export function createPreviewHost(options: PreviewHostOptions = {}): PreviewHost
       });
   }
 
+  function handleAiRequest(message: AiReqMessage, projectId: string): void {
+    if (aiControllers.has(message.id)) return;
+    const controller = new AbortController();
+    aiControllers.set(message.id, controller);
+    void Promise.resolve()
+      .then(() => aiHandler(projectId, { messages: message.messages }, controller.signal))
+      .then((response) => {
+        if (disposed || !aiControllers.has(message.id)) return;
+        aiControllers.delete(message.id);
+        if (response.ok) {
+          post({ source: ATOMS_HOST_SOURCE, type: "ai:res", id: message.id, ok: true, text: response.text });
+        } else {
+          post({
+            source: ATOMS_HOST_SOURCE,
+            type: "ai:res",
+            id: message.id,
+            ok: false,
+            error: response.error,
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (disposed || !aiControllers.has(message.id)) return;
+        aiControllers.delete(message.id);
+        post({
+          source: ATOMS_HOST_SOURCE,
+          type: "ai:res",
+          id: message.id,
+          ok: false,
+          error: {
+            code: "AI_PROVIDER_ERROR",
+            message: error instanceof Error ? error.message : "模型请求失败",
+          },
+        });
+      });
+  }
+
   function onMessage(event: MessageEvent): void {
     if (disposed || iframe === null || currentProject === null) return;
     if (event.source !== iframe.contentWindow) return;
@@ -209,6 +259,9 @@ export function createPreviewHost(options: PreviewHostOptions = {}): PreviewHost
       case "db:req":
         handleDbRequest(message, currentProject);
         return;
+      case "ai:req":
+        handleAiRequest(message, currentProject);
+        return;
     }
   }
 
@@ -226,6 +279,8 @@ export function createPreviewHost(options: PreviewHostOptions = {}): PreviewHost
       });
     }
     pending.clear();
+    for (const controller of aiControllers.values()) controller.abort();
+    aiControllers.clear();
     iframe = null;
     currentProject = null;
     currentVersion = 0;
@@ -261,6 +316,8 @@ export function createPreviewHost(options: PreviewHostOptions = {}): PreviewHost
     render(html, versionN) {
       if (disposed || iframe === null || currentProject === null) return;
       if (versionN !== undefined) currentVersion = versionN;
+      for (const controller of aiControllers.values()) controller.abort();
+      aiControllers.clear();
       resetConsole(currentProject, currentVersion);
       options.onDesignClear?.();
       iframe.srcdoc = composePreviewHtml(html);

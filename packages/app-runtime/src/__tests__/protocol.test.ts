@@ -5,6 +5,8 @@ import {
   CSP_PREVIEW,
   CSP_PUBLISH,
   CSP_PUBLISH_HEADER,
+  isAiReqMessage,
+  isAiResMessage,
   isAtomsAppMessage,
   isAtomsHostMessage,
   isAtomsMessage,
@@ -143,6 +145,35 @@ describe("db message guards", () => {
     expect(isAtomsHostMessage(null)).toBe(false);
     expect(isAtomsHostMessage([])).toBe(false);
     expect(isAtomsMessage({ source: "other", type: "ready" })).toBe(false);
+  });
+
+  it("guards ai:req and ai:res message shapes", () => {
+    const request = {
+      source: "atoms-app",
+      type: "ai:req",
+      id: "a1",
+      messages: [
+        { role: "system", content: "你是助手" },
+        { role: "user", content: "你好" },
+      ],
+    };
+    expect(isAiReqMessage(request)).toBe(true);
+    expect(isAtomsAppMessage(request)).toBe(true);
+    expect(isAtomsHostMessage(request)).toBe(false);
+    expect(isAiReqMessage({ ...request, messages: [] })).toBe(false);
+    expect(isAiReqMessage({ ...request, messages: [{ role: "tool", content: "x" }] })).toBe(false);
+    expect(isAiReqMessage({ ...request, messages: [{ role: "user", content: 1 }] })).toBe(false);
+    expect(isAiReqMessage({ ...request, id: 1 })).toBe(false);
+
+    const reply = { source: "atoms-host", type: "ai:res", id: "a1", ok: true, text: "你好呀" };
+    expect(isAiResMessage(reply)).toBe(true);
+    expect(isAtomsHostMessage(reply)).toBe(true);
+    expect(isAtomsAppMessage(reply)).toBe(false);
+    expect(isAiResMessage({ ...reply, text: 1 })).toBe(false);
+    expect(
+      isAiResMessage({ source: "atoms-host", type: "ai:res", id: "a1", ok: false, error: { code: "AI_TIMEOUT", message: "超时" } }),
+    ).toBe(true);
+    expect(isAiResMessage({ ...reply, ok: false, error: {} })).toBe(false);
   });
 
   it("allows extra fields for forward compatibility", () => {

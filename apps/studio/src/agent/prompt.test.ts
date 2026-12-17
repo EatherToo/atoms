@@ -15,10 +15,11 @@ describe("buildSystemPrompt", () => {
     }
   });
 
-  it("states that generated apps cannot access Studio model connectors", () => {
-    expect(prompt).toContain("atoms.connector");
-    expect(prompt).toContain("不能访问 Studio 的模型设置");
-    expect(prompt).toContain("生成产物只能做本地演示");
+  it("documents the Studio-preview-only atoms.ai.chat bridge and its fallback", () => {
+    expect(prompt).toContain("atoms.ai.chat(messages)");
+    expect(prompt).toContain("Studio 预览");
+    expect(prompt).toContain("发布后的页面没有这个接口");
+    expect(prompt).toContain("AI_NOT_CONFIGURED");
   });
 
   it("requires data-fid and data-page markers", () => {

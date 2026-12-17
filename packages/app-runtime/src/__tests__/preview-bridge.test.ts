@@ -80,6 +80,45 @@ describe("preview bridge bootstrap", () => {
   });
 });
 
+describe("ai RPC", () => {
+  it("sends ai:req and resolves atoms.ai.chat with the host reply", async () => {
+    installBridge();
+    post.mockClear();
+    const chat = (window as unknown as { atoms: { ai: { chat: (messages: unknown[]) => Promise<string> } } }).atoms.ai.chat([
+      { role: "system", content: "你是助手" },
+      { role: "user", content: "你好" },
+    ]);
+    const request = sent().find((message) => message.type === "ai:req");
+    expect(request).toMatchObject({
+      source: "atoms-app",
+      type: "ai:req",
+      messages: [
+        { role: "system", content: "你是助手" },
+        { role: "user", content: "你好" },
+      ],
+    });
+    expect(typeof request.id).toBe("string");
+    sendHost({ source: "atoms-host", type: "ai:res", id: request.id, ok: true, text: "你好呀" });
+    await expect(chat).resolves.toBe("你好呀");
+  });
+
+  it("rejects atoms.ai.chat with the host error code", async () => {
+    installBridge();
+    const chat = (window as unknown as { atoms: { ai: { chat: (messages: unknown[]) => Promise<string> } } }).atoms.ai.chat([
+      { role: "user", content: "你好" },
+    ]);
+    const request = sent().find((message) => message.type === "ai:req");
+    sendHost({
+      source: "atoms-host",
+      type: "ai:res",
+      id: request.id,
+      ok: false,
+      error: { code: "AI_NOT_CONFIGURED", message: "尚未配置模型" },
+    });
+    await expect(chat).rejects.toMatchObject({ code: "AI_NOT_CONFIGURED", message: "尚未配置模型" });
+  });
+});
+
 describe("db RPC", () => {
   it("sends db:req with the documented args and resolves a matching db:res", async () => {
     installBridge();

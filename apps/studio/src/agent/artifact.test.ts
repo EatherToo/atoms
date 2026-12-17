@@ -49,13 +49,22 @@ describe("processArtifact · generate", () => {
     const result = await processArtifact(input("```html\n" + bad + "\n```", { retry }));
     expect(result.ok).toBe(true);
     expect(retry).toHaveBeenCalledTimes(1);
-    expect(retry.mock.calls[0]![0]).toContain("atoms.connector");
-    expect(retry.mock.calls[0]![0]).toContain("本地规则");
+    expect(retry.mock.calls[0]![0]).toContain("atoms.ai.chat");
+    expect(retry.mock.calls[0]![0]).toContain("Studio 预览");
 
     const stillBad = vi.fn().mockResolvedValue("```html\n" + bad + "\n```");
     const failed = await processArtifact(input("```html\n" + bad + "\n```", { retry: stillBad }));
     expect(failed.ok).toBe(false);
-    if (!failed.ok) expect(failed.error.message).toContain("atoms.connector");
+    if (!failed.ok) expect(failed.error.message).toContain("connector API");
+  });
+
+  it("allows the documented atoms.ai.chat preview bridge", async () => {
+    const withAi = FULL.replace(
+      "const c = atoms.db.collection('items');",
+      "const c = atoms.db.collection('items');\nconst reply = await atoms.ai.chat([{ role: 'user', content: 'hi' }]);",
+    );
+    const result = await processArtifact(input("```html\n" + withAi + "\n```"));
+    expect(result.ok).toBe(true);
   });
 
   it("plan mode succeeds without touching the input", async () => {
