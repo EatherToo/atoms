@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BrainCircuit,
@@ -383,7 +383,7 @@ export interface MessageRowCallbacks {
 }
 
 /** Renders one assistant-ui message row, reading the authoritative Dexie message from metadata.custom. */
-export function ThreadMessageRow({
+function ThreadMessageRowImpl({
   message,
   now,
   callbacks,
@@ -486,6 +486,17 @@ export function ThreadMessageRow({
     </div>
   );
 }
+
+export const ThreadMessageRow = memo(
+  ThreadMessageRowImpl,
+  (previous, next) => {
+    if (previous.now !== next.now || previous.callbacks !== next.callbacks) return false;
+    if (previous.message.id !== next.message.id) return false;
+    const previousRaw = (previous.message.metadata?.custom as { message?: Message } | undefined)?.message;
+    const nextRaw = (next.message.metadata?.custom as { message?: Message } | undefined)?.message;
+    return previousRaw === nextRaw;
+  },
+);
 
 export function StreamingTurn({ text }: { text: string }) {
   const trimmed = text.trim();

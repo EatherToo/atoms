@@ -49,14 +49,80 @@ function appendText(message: AppendMessage): string {
 }
 
 const EMPTY_TIPS = ["描述你想生成的应用", "在 Preview 里点选可修改", "满意后一键 Publish"];
+const INITIAL_MESSAGE_WINDOW = 40;
+const MESSAGE_WINDOW_STEP = 40;
+
+function RunStatusBadge({ projectId, isRunning }: { projectId: string; isRunning: boolean }) {
+  const startedAt = useRunViewStore((state) => state.active[projectId]?.startedAt);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!startedAt) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [startedAt]);
+  const elapsedSeconds = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] ${
+        isRunning ? "border-brand/20 bg-brand-soft text-brand" : "border-line bg-sidebar text-ink-3"
+      }`}
+    >
+      {isRunning ? (
+        <>
+          <span className="atoms-pulse-dot h-1.5 w-1.5 rounded-full bg-brand" aria-hidden />
+          生成中{elapsedSeconds > 0 ? ` · ${elapsedSeconds}s` : ""}
+        </>
+      ) : (
+        "已就绪"
+      )}
+    </span>
+  );
+}
+
+function ActiveRunBlock({ projectId }: { projectId: string }) {
+  const activeRun = useRunViewStore((state) => state.active[projectId]);
+  const startedAt = activeRun?.startedAt;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!startedAt) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [startedAt]);
+  if (!activeRun) return null;
+  return (
+    <div className="atoms-rise flex items-start gap-2.5">
+      <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand to-[#9b8cff] text-[10px] font-bold text-white shadow-card">
+        A
+      </span>
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex items-center gap-2 text-[12px] text-ink-2">
+          <span className="font-medium text-ink">Atoms</span>
+          <span className="text-ink-3">正在生成</span>
+          <span className="atoms-dots flex items-center gap-0.5" aria-hidden>
+            <span className="h-1 w-1 rounded-full bg-brand" />
+            <span className="h-1 w-1 rounded-full bg-brand" />
+            <span className="h-1 w-1 rounded-full bg-brand" />
+          </span>
+        </div>
+        <StepTimeline steps={activeRun.steps} now={now} />
+        <StreamingToolCalls tools={activeRun.streamingTools} />
+        <ReasoningPanel text={activeRun.reasoningText} />
+        {activeRun.streamText.trim() !== "" ||
+        (activeRun.reasoningText.trim() === "" && activeRun.streamingTools.length === 0) ? (
+          <StreamingTurn text={activeRun.streamText} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 export function ChatPanel({ projectId }: { projectId: string }) {
   const liveMessages = useLiveQuery(() => listMessages(projectId), [projectId]) ?? [];
   const queued = useLiveQuery(() => listQueued(projectId), [projectId]) ?? [];
   const isRunning = useUiStore((state) => state.buildState === "running");
-  const activeRun = useRunViewStore((state) => state.active[projectId]);
-  const [now, setNow] = useState(() => Date.now());
   const resumedQueue = useRef(false);
+  const [messageWindowSize, setMessageWindowSize] = useState(INITIAL_MESSAGE_WINDOW);
   const [pendingImages, setPendingImages] = useState<MessageImage[]>([]);
   const [readingImages, setReadingImages] = useState(false);
   const pendingImagesRef = useRef<MessageImage[]>([]);
@@ -67,12 +133,17 @@ export function ChatPanel({ projectId }: { projectId: string }) {
     () => liveMessages.filter((message) => message.queued !== true && !isHiddenL2Prompt(message.text)),
     [liveMessages],
   );
+  const windowedVisible = useMemo(
+    () => visible.slice(-messageWindowSize),
+    [visible, messageWindowSize],
+  );
+  const hiddenMessageCount = visible.length - windowedVisible.length;
+  const liveMessagesRef = useRef(liveMessages);
+  liveMessagesRef.current = liveMessages;
 
   useEffect(() => {
-    if (!isRunning) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, [isRunning]);
+    setMessageWindowSize(INITIAL_MESSAGE_WINDOW);
+  }, [projectId]);
 
   useEffect(() => {
     if (resumedQueue.current) return;
@@ -166,7 +237,7 @@ export function ChatPanel({ projectId }: { projectId: string }) {
   );
 
   const runtime = useExternalStoreRuntime<Message>({
-    messages: visible,
+    messages: windowedVisible,
     convertMessage,
     onNew: handleNew,
     isRunning: false,
@@ -180,8 +251,10 @@ export function ChatPanel({ projectId }: { projectId: string }) {
     if (sent && clearText) composer.setText("");
   };
 
-  const retryLast = () => {
-    const lastUser = [...liveMessages].reverse().find((message) => message.role === "user" && !message.queued);
+  const retryLast = useCallback(() => {
+    const lastUser = [...liveMessagesRef.current]
+      .reverse()
+      .find((message) => message.role === "user" && !message.queued);
     if (!lastUser) return;
     void startProjectRun({
       projectId,
@@ -189,18 +262,19 @@ export function ChatPanel({ projectId }: { projectId: string }) {
       mode: "build",
       ...(lastUser.images && lastUser.images.length > 0 ? { images: lastUser.images } : {}),
     });
-  };
+  }, [projectId]);
 
-  const callbacks = {
-    onRetry: retryLast,
-    onOpenModel: () => useUiStore.getState().openModal("model"),
-    onViewCode: () => useUiStore.getState().setRightTab("code"),
-    onOpenPreview: () => {
-      window.open(routeFor.preview(projectId), "_blank", "noopener");
-    },
-  };
-
-  const elapsedSeconds = activeRun ? Math.max(0, Math.floor((now - activeRun.startedAt) / 1000)) : 0;
+  const callbacks = useMemo(
+    () => ({
+      onRetry: retryLast,
+      onOpenModel: () => useUiStore.getState().openModal("model"),
+      onViewCode: () => useUiStore.getState().setRightTab("code"),
+      onOpenPreview: () => {
+        window.open(routeFor.preview(projectId), "_blank", "noopener");
+      },
+    }),
+    [retryLast, projectId],
+  );
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -215,24 +289,11 @@ export function ChatPanel({ projectId }: { projectId: string }) {
               <div className="truncate text-[10.5px] text-ink-3">本地运行 · Key 不离开浏览器</div>
             </div>
           </div>
-          <span
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] ${
-              isRunning ? "border-brand/20 bg-brand-soft text-brand" : "border-line bg-sidebar text-ink-3"
-            }`}
-          >
-            {isRunning ? (
-              <>
-                <span className="atoms-pulse-dot h-1.5 w-1.5 rounded-full bg-brand" aria-hidden />
-                生成中{elapsedSeconds > 0 ? ` · ${elapsedSeconds}s` : ""}
-              </>
-            ) : (
-              "已就绪"
-            )}
-          </span>
+          <RunStatusBadge projectId={projectId} isRunning={isRunning} />
         </div>
 
         <ThreadPrimitive.Viewport className="atoms-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-5">
-          {visible.length === 0 && !activeRun ? (
+          {visible.length === 0 && !isRunning ? (
             <div className="flex h-full flex-col items-center justify-center px-4 py-8 text-center">
               <div className="relative mb-4 grid h-12 w-12 place-items-center rounded-2xl border border-brand/10 bg-gradient-to-br from-brand-soft to-white text-brand shadow-card">
                 <Sparkles size={20} strokeWidth={1.6} />
@@ -256,34 +317,19 @@ export function ChatPanel({ projectId }: { projectId: string }) {
               </div>
             </div>
           ) : null}
-          <ThreadPrimitive.Messages>
-            {({ message }) => <ThreadMessageRow message={message} now={now} callbacks={callbacks} />}
-          </ThreadPrimitive.Messages>
-          {activeRun ? (
-            <div className="atoms-rise flex items-start gap-2.5">
-              <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand to-[#9b8cff] text-[10px] font-bold text-white shadow-card">
-                A
-              </span>
-              <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex items-center gap-2 text-[12px] text-ink-2">
-                  <span className="font-medium text-ink">Atoms</span>
-                  <span className="text-ink-3">正在生成</span>
-                  <span className="atoms-dots flex items-center gap-0.5" aria-hidden>
-                    <span className="h-1 w-1 rounded-full bg-brand" />
-                    <span className="h-1 w-1 rounded-full bg-brand" />
-                    <span className="h-1 w-1 rounded-full bg-brand" />
-                  </span>
-                </div>
-                <StepTimeline steps={activeRun.steps} now={now} />
-                <StreamingToolCalls tools={activeRun.streamingTools} />
-                <ReasoningPanel text={activeRun.reasoningText} />
-                {activeRun.streamText.trim() !== "" ||
-                (activeRun.reasoningText.trim() === "" && activeRun.streamingTools.length === 0) ? (
-                  <StreamingTurn text={activeRun.streamText} />
-                ) : null}
-              </div>
-            </div>
+          {hiddenMessageCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setMessageWindowSize((size) => size + MESSAGE_WINDOW_STEP)}
+              className="mx-auto block rounded-full border border-line bg-panel px-3 py-1 text-[11px] text-ink-2 hover:bg-line-soft"
+            >
+              显示更早的 {Math.min(MESSAGE_WINDOW_STEP, hiddenMessageCount)} 条消息 · 共 {visible.length} 条
+            </button>
           ) : null}
+          <ThreadPrimitive.Messages>
+            {({ message }) => <ThreadMessageRow message={message} now={0} callbacks={callbacks} />}
+          </ThreadPrimitive.Messages>
+          <ActiveRunBlock projectId={projectId} />
         </ThreadPrimitive.Viewport>
 
         <div className="border-t border-line bg-[#FCFCFD] px-3 pb-3 pt-2.5">

@@ -6,6 +6,7 @@ import { extractMeta, postProcess } from "@atoms/design-patch";
 import { App } from "../app/app";
 import { db } from "../store/dexie";
 import { createProject } from "../store/projectStore";
+import { appendMessage } from "../store/messageStore";
 import { commitVersion } from "../store/versionStore";
 import { useUiStore } from "../store/uiStore";
 
@@ -48,6 +49,20 @@ describe("Workspace smoke", () => {
     expect(screen.getByText("Code")).toBeTruthy();
     expect(screen.getByLabelText("输入修改要求")).toBeTruthy();
     await waitFor(() => expect(iframe.getAttribute("srcdoc") ?? "").toContain("atoms-bridge"));
+  });
+
+  it("windows long chat histories and loads older messages on demand", async () => {
+    const project = await seed();
+    for (let index = 0; index < 60; index += 1) {
+      await appendMessage({ projectId: project.id, role: "user", text: `历史消息 ${index}` });
+    }
+    window.history.replaceState({}, "", `/p/${project.id}`);
+    render(<App />);
+    const older = await screen.findByRole("button", { name: /显示更早的 20 条消息/ });
+    expect(screen.queryByText("历史消息 0")).toBeNull();
+    expect(screen.getByText("历史消息 59")).toBeTruthy();
+    fireEvent.click(older);
+    expect(await screen.findByText("历史消息 0")).toBeTruthy();
   });
 
   it("navigates back to the home page from the workspace top bar", async () => {
