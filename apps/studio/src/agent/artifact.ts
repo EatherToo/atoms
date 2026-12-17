@@ -86,6 +86,17 @@ function validateFix(reason: string, targetFids: string[]): string {
   return `上一次修改未通过校验：${reason}。请重新输出 <atoms-patch>，只改 fid=${targets} 相关部分，保留其它所有 data-fid`;
 }
 
+function connectorBoundaryIssue(html: string): string | undefined {
+  if (/\batoms\s*(?:\?\.|\.)\s*(?:connectors?|ai|llm|models?|chat)\b/i.test(html)) {
+    return "生成的应用使用了不存在的 atoms.connector / atoms.ai 接口";
+  }
+  return undefined;
+}
+
+function connectorBoundaryFix(reason: string): string {
+  return `${reason}。生成的应用不能访问 Studio 的模型设置、Connector 或 API Key，也不能在运行时调用大模型。请删除这些探测和提示，把聊天改成纯本地规则/剧本演示，并在说明中明确这一点。`;
+}
+
 function attemptFromHtml(html: string, input: ArtifactInput): AttemptResult {
   const rawValidation = validateHtml(html);
   if (!rawValidation.ok) {
@@ -102,6 +113,8 @@ function attemptFromHtml(html: string, input: ArtifactInput): AttemptResult {
       `上一次输出的 HTML 未通过校验：${finalValidation.reason}。请重新输出完整的 \`\`\`html 代码块。`,
     );
   }
+  const connectorIssue = connectorBoundaryIssue(processed.html);
+  if (connectorIssue) return failAttempt(connectorIssue, connectorBoundaryFix(connectorIssue));
   if (input.mode === "l2" && input.baseHtml !== null) {
     const targeted = validateTargetedPatch(input.baseHtml, processed.html, input.targetFids ?? []);
     if (!targeted.ok) {
@@ -151,6 +164,8 @@ function attemptFromPatches(
       `上一次修改未通过校验：${finalValidation.reason}。请重新输出 <atoms-patch>，只改 fid=${targetFids.join(", ")} 相关部分，保留其它所有 data-fid`,
     );
   }
+  const connectorIssue = connectorBoundaryIssue(processed.html);
+  if (connectorIssue) return failAttempt(connectorIssue, connectorBoundaryFix(connectorIssue));
   const targeted = validateTargetedPatch(baseHtml, processed.html, targetFids, {
     droppedFids: droppedFidsOf(patches),
   });

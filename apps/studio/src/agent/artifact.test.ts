@@ -40,6 +40,24 @@ describe("processArtifact · generate", () => {
     expect(result.html).toContain('<script type="application/json" id="atoms-backend">');
   });
 
+  it("rejects generated apps that invent atoms.connector APIs", async () => {
+    const bad = FULL.replace(
+      "const c = atoms.db.collection('items');",
+      "const c = atoms.db.collection('items');\nconst connector = window.atoms?.connector;",
+    );
+    const retry = vi.fn().mockResolvedValue("```html\n" + FULL + "\n```");
+    const result = await processArtifact(input("```html\n" + bad + "\n```", { retry }));
+    expect(result.ok).toBe(true);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(retry.mock.calls[0]![0]).toContain("atoms.connector");
+    expect(retry.mock.calls[0]![0]).toContain("本地规则");
+
+    const stillBad = vi.fn().mockResolvedValue("```html\n" + bad + "\n```");
+    const failed = await processArtifact(input("```html\n" + bad + "\n```", { retry: stillBad }));
+    expect(failed.ok).toBe(false);
+    if (!failed.ok) expect(failed.error.message).toContain("atoms.connector");
+  });
+
   it("plan mode succeeds without touching the input", async () => {
     const retry = vi.fn();
     const result = await processArtifact(input("只输出计划文本", { mode: "plan", retry }));
