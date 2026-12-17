@@ -3,17 +3,10 @@
   "compatibility_date": "2025-11-01",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application",
-    "headers": {
-      "/*": {
-        "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
-        "X-Frame-Options": "DENY"
-      }
-    }
+    "not_found_handling": "single-page-application"
   },
   "vars": {
-    "VITE_PUBLISH_URL": "http://localhost:8787",
-    "VITE_MCP_DEMO_URL": "http://localhost:8788/mcp"
+    "VITE_PUBLISH_URL": "https://atoms-publish.eathertoo.workers.dev",
+    "VITE_MCP_DEMO_URL": "https://atoms-mcp-demo.eathertoo.workers.dev/mcp"
   }
 }

@@ -2,9 +2,9 @@
   "name": "atoms-publish",
   "compatibility_date": "2025-11-01",
   "main": "src/index.ts",
-  "vars": { "STUDIO_ORIGIN": "http://localhost:5173" },
+  "vars": { "STUDIO_ORIGIN": "https://atoms-studio.eathertoo.workers.dev" },
   "d1_databases": [
-    { "binding": "DB", "database_name": "atoms-db", "database_id": "<填 wrangler d1 create atoms-db 返回的 id>" }
+    { "binding": "DB", "database_name": "atoms-db", "database_id": "9f208e75-a593-4d83-b8f5-846a3a7b62ed" }
   ],
   "ratelimits": [
     { "name": "RL_PUBLISH", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
