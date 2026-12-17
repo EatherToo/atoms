@@ -20,6 +20,7 @@ export interface ArtifactInput {
   mode: PromptMode;
   baseHtml: string | null;
   targetFids?: string[];
+  label?: string;
 }
 
 export type ArtifactResult =
@@ -42,6 +43,7 @@ export interface RunInput {
   text: string;
   mode: PromptMode;
   targetFids?: string[];
+  label?: string;
 }
 
 export interface RunResult {
@@ -209,8 +211,8 @@ async function execute(
     }
   }
 
-  const result = await run.result;
-  const aborted = result.status === "cancelled" || hooks.signal?.aborted === true;
+  let result = await run.result;
+  let aborted = result.status === "cancelled" || hooks.signal?.aborted === true;
 
   // 工具事件只写进 journal，不经 run.events；跑完后从 journal 还原工具卡。
   const toolCalls = await replayToolSteps(journal, sessionId, tracker);
@@ -250,13 +252,72 @@ async function execute(
     return { ok: false, error: mapped };
   }
 
-  const artifact = await hooks.artifact({
-    text,
-    mode: input.mode,
-    baseHtml,
-    ...(input.targetFids === undefined ? {} : { targetFids: input.targetFids }),
-  });
+  const artifactFor = (candidate: string) =>
+    hooks.artifact({
+      text: candidate,
+      mode: input.mode,
+      baseHtml,
+      ...(input.targetFids === undefined ? {} : { targetFids: input.targetFids }),
+      ...(input.label === undefined ? {} : { label: input.label }),
+    });
+  let artifact = await artifactFor(text);
+  let retried = false;
+
+  // 05 §7: validation failures get one automatic retry with a fix instruction.
+  while (!artifact.ok && !retried && !aborted) {
+    retried = true;
+    const fix = artifact.error.hint ?? `上一次输出未通过校验：${artifact.error.message}。请重新输出完整的 HTML 代码块。`;
+    const retryRun = await session.start({ text: fix });
+    const onAbort = () => retryRun.cancel("user_cancelled");
+    hooks.signal?.addEventListener("abort", onAbort, { once: true });
+    let retryText = "";
+    let retryFailure: unknown;
+    try {
+      for await (const observation of retryRun.events) {
+        const event = (observation as { event?: { type?: string; delta?: string } }).event;
+        if (observation.type === "model.delta" && event?.type === "text" && typeof event.delta === "string") {
+          retryText += event.delta;
+          tracker.onDelta(event.delta);
+          hooks.onDelta?.(event.delta);
+          publish();
+        }
+      }
+    } catch (error) {
+      if (!hooks.signal?.aborted) retryFailure = lastError() ?? error;
+    }
+    hooks.signal?.removeEventListener("abort", onAbort);
+    result = await retryRun.result;
+    aborted = result.status === "cancelled" || hooks.signal?.aborted === true;
+    usage.calls += Math.max(1, result.usage.attempts);
+    usage.promptTokens += result.usage.inputTokensKnown;
+    usage.completionTokens += result.usage.outputTokensKnown;
+    if (aborted) break;
+    if (result.status === "failed" || retryFailure !== undefined) {
+      streamFailure = retryFailure ?? streamFailure;
+      break;
+    }
+    text = retryText;
+    artifact = await artifactFor(retryText);
+  }
   await session.close();
+
+  if (aborted) {
+    tracker.onError("已停止");
+    publish();
+    await appendMessage({ projectId: input.projectId, role: "assistant", text: "已停止", steps: tracker.steps() });
+    return { ok: false, aborted: true };
+  }
+
+  if (result.status === "failed" || streamFailure !== undefined) {
+    const mapped = mapProviderError(
+      lastError() ?? streamFailure ?? Object.assign(new Error(result.error ?? "生成失败"), { code: "PROVIDER_ERROR" }),
+    );
+    tracker.onError(mapped.message);
+    publish();
+    await recordUsageOnce();
+    await appendMessage({ projectId: input.projectId, role: "assistant", text: mapped.message, steps: tracker.steps(), error: mapped });
+    return { ok: false, error: mapped };
+  }
 
   if (!artifact.ok) {
     tracker.onError(artifact.error.message);

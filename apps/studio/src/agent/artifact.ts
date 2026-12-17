@@ -195,7 +195,7 @@ function attempt(text: string, input: ArtifactInput): AttemptResult {
 }
 
 function toFailure(result: AttemptFailure): { ok: false; error: MessageError } {
-  return { ok: false, error: result.error };
+  return { ok: false, error: { ...result.error, hint: result.error.hint ?? result.fix } };
 }
 
 /**

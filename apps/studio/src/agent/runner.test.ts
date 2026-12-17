@@ -209,7 +209,7 @@ describe("runAgent · failure", () => {
 
   it("surfaces an artifact pipeline failure without committing a version", async () => {
     await seed();
-    const adapter = createScriptedModel([textResponse("我只回答文字")]);
+    const adapter = createScriptedModel([textResponse("我只回答文字"), textResponse("仍然没有代码块")]);
 
     const result = await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
 
@@ -217,6 +217,19 @@ describe("runAgent · failure", () => {
     expect(result.error?.code).toBe("NO_ARTIFACT");
     expect((await getProject(projectId))?.draftVersion).toBe(0);
     expect((await listMessages(projectId)).at(-1)?.error?.code).toBe("NO_ARTIFACT");
+  });
+
+  it("retries an artifact failure once and commits the retried output", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse("我只回答文字"), textResponse(fullHtml)]);
+
+    const result = await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+
+    expect(result.ok).toBe(true);
+    expect(adapter.requests).toHaveLength(2);
+    expect(JSON.stringify(adapter.requests[1]?.messages)).toContain("未通过校验");
+    expect((await getDraftVersion(projectId))?.n).toBe(1);
+    expect((await readUsage("llm"))?.calls).toBe(2);
   });
 });
 

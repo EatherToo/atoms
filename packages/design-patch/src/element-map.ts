@@ -98,13 +98,13 @@ export function buildElementMap(html: string): Map<string, ElementInfo> {
 
 export function subtreeFids(map: Map<string, ElementInfo>, fid: string): Set<string> {
   const result = new Set<string>();
-  const stack = [fid];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
+  const queue = [fid];
+  for (let index = 0; index < queue.length; index += 1) {
+    const current = queue[index]!;
     if (result.has(current)) continue;
     result.add(current);
     const info = map.get(current);
-    if (info) for (const child of info.childFids) stack.push(child);
+    if (info) for (const child of info.childFids) queue.push(child);
   }
   return result;
 }
