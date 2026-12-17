@@ -15,6 +15,13 @@ import type { PromptMode } from "./prompt";
 import { buildProvider } from "./provider";
 import { PhaseTracker } from "./steps";
 
+/** Large single-file apps need far more than the SDK's 4K chat default. */
+export const MODEL_MAX_OUTPUT_TOKENS = 16_384;
+/** Anthropic's older models cap max_tokens at 8192. */
+export const ANTHROPIC_MAX_OUTPUT_TOKENS = 8_192;
+export const MODEL_REQUEST_TIMEOUT_MS = 300_000;
+export const RUN_MAX_DURATION_MS = 600_000;
+
 export interface ArtifactInput {
   text: string;
   mode: PromptMode;
@@ -34,6 +41,28 @@ export type ArtifactResult =
       source: VersionSource;
     }
   | { ok: false; error: MessageError };
+
+function stoppedFailure(result: { status: string; reason: string }): MessageError | null {
+  if (result.status !== "stopped") return null;
+  if (result.reason === "output_limit") {
+    return {
+      code: "OUTPUT_LIMIT",
+      message: "模型输出达到长度上限，内容被截断，未生成完整 HTML",
+      hint: "请换用支持更长输出的模型，或简化需求后重试",
+    };
+  }
+  if (result.reason === "content_filter") {
+    return {
+      code: "CONTENT_FILTERED",
+      message: "模型输出被安全策略过滤，未生成可用内容",
+      hint: "请调整需求后重试",
+    };
+  }
+  if (result.reason === "model_request_timeout" || result.reason === "time_limit") {
+    return { code: "TIMEOUT", message: "生成超时", hint: "点「再试一次」" };
+  }
+  return null;
+}
 
 /** 产物管线（模块 05）：提取 / 校验 / 后处理 / 元信息。04 只编排，不重复实现。 */
 export type ArtifactProcessor = (input: ArtifactInput) => Promise<ArtifactResult>;
@@ -182,6 +211,12 @@ async function execute(
     ...(hooks.tools === undefined ? {} : { tools: hooks.tools }),
     // 内置文件 / 终端类工具不注册；只挂 MCP 工具
     context: false,
+    limits: {
+      maxOutputTokens:
+        config?.protocol === "anthropic" ? ANTHROPIC_MAX_OUTPUT_TOKENS : MODEL_MAX_OUTPUT_TOKENS,
+      modelRequestTimeoutMs: MODEL_REQUEST_TIMEOUT_MS,
+      maxRunDurationMs: RUN_MAX_DURATION_MS,
+    },
   });
 
   const tracker = new PhaseTracker();
@@ -252,6 +287,22 @@ async function execute(
     return { ok: false, error: mapped };
   }
 
+  const stopped = stoppedFailure(result);
+  if (stopped) {
+    tracker.onError(stopped.message);
+    publish();
+    await recordUsageOnce();
+    await appendMessage({
+      projectId: input.projectId,
+      role: "assistant",
+      text: stopped.message,
+      steps: tracker.steps(),
+      error: stopped,
+    });
+    await session.close();
+    return { ok: false, error: stopped };
+  }
+
   const artifactFor = (candidate: string) =>
     hooks.artifact({
       text: candidate,
@@ -296,6 +347,7 @@ async function execute(
       streamFailure = retryFailure ?? streamFailure;
       break;
     }
+    if (stoppedFailure(result)) break;
     text = retryText;
     artifact = await artifactFor(retryText);
   }
@@ -317,6 +369,21 @@ async function execute(
     await recordUsageOnce();
     await appendMessage({ projectId: input.projectId, role: "assistant", text: mapped.message, steps: tracker.steps(), error: mapped });
     return { ok: false, error: mapped };
+  }
+
+  const stoppedRetry = stoppedFailure(result);
+  if (stoppedRetry) {
+    tracker.onError(stoppedRetry.message);
+    publish();
+    await recordUsageOnce();
+    await appendMessage({
+      projectId: input.projectId,
+      role: "assistant",
+      text: stoppedRetry.message,
+      steps: tracker.steps(),
+      error: stoppedRetry,
+    });
+    return { ok: false, error: stoppedRetry };
   }
 
   if (!artifact.ok) {

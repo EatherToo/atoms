@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.26.0",
-  "engines": { "node": ">=22.0.0" },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "dev": "pnpm -r --parallel --filter @atoms/studio --filter @atoms/publish --filter @atoms/mcp-demo dev",
     "build": "pnpm -r --if-present build",
@@ -13,9 +15,11 @@
     "check:architecture": "node scripts/check-architecture.mjs",
     "check": "pnpm check:architecture && pnpm build && pnpm typecheck && pnpm test",
     "seed": "node scripts/seed.mjs",
-    "deploy": "node scripts/deploy.mjs"
+    "deploy": "node scripts/deploy.mjs",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.0.0",
     "esbuild": "^0.27.7",
     "fake-indexeddb": "^6.0.0",
@@ -23,5 +27,10 @@
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   },
-  "pnpm": { "onlyBuiltDependencies": ["esbuild", "workerd"] }
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
+  }
 }

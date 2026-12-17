@@ -42,6 +42,8 @@ cp .dev.vars.example .dev.vars   # 填 PUBLISH_KEY / ADMIN_TOKEN / STUDIO_ORIGIN
 pnpm check:architecture
 pnpm check        # 架构 → 构建 → 类型 → 全量测试
 pnpm test         # 仅测试
+pnpm exec playwright install chromium   # 首次安装 E2E 浏览器
+pnpm test:e2e     # Playwright E2E：模型自动获取 + 生成主链路
 node scripts/deploy.mjs --dry-run
 ```
 

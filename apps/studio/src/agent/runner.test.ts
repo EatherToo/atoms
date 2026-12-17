@@ -231,6 +231,37 @@ describe("runAgent · failure", () => {
     expect((await getDraftVersion(projectId))?.n).toBe(1);
     expect((await readUsage("llm"))?.calls).toBe(2);
   });
+
+  it("requests a large output budget so a full HTML app is not cut off at 4K tokens", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse(fullHtml)]);
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+    expect(adapter.requests[0]?.maxOutputTokens).toBe(16384);
+
+    await writeModelConfig({ ...model, protocol: "anthropic" });
+    const anthropicAdapter = createScriptedModel([textResponse(fullHtml)]);
+    await runAgent({ projectId, text: "再做一个", mode: "build" }, { adapter: anthropicAdapter, artifact });
+    expect(anthropicAdapter.requests[0]?.maxOutputTokens).toBe(8192);
+  });
+
+  it("reports output_limit as a clear error instead of an empty-artifact retry", async () => {
+    await seed();
+    const adapter = createScriptedModel([
+      [
+        { type: "text", delta: "```html\n<!doctype html><html><body>被截断" },
+        { type: "finish", reason: "length" },
+      ],
+    ]);
+
+    const result = await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("OUTPUT_LIMIT");
+    expect(result.error?.message).toContain("长度上限");
+    expect(adapter.requests).toHaveLength(1);
+    expect((await getDraftVersion(projectId))).toBeUndefined();
+    expect((await listMessages(projectId)).at(-1)?.error?.code).toBe("OUTPUT_LIMIT");
+  });
 });
 
 describe("runAgent · abort", () => {
