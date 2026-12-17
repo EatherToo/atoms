@@ -1,0 +1,296 @@
+import { openSession } from "@atoms/agent-loop";
+import type { AgentTool, ModelAdapter } from "@atoms/agent-loop";
+import { createMemoryJournal } from "@atoms/agent-loop";
+import { newId } from "../lib/id";
+import { appendMessage, listMessages } from "../store/messageStore";
+import { getProject } from "../store/projectStore";
+import { readModelConfig } from "../store/settingsStore";
+import type { MessageError, Step, VersionMeta, VersionSource } from "../store/types";
+import { recordUsage } from "../store/usageStore";
+import { commitVersion, getDraftVersion } from "../store/versionStore";
+import { buildContext } from "./context";
+import { mapProviderError } from "./errors";
+import { buildSystemPrompt } from "./prompt";
+import type { PromptMode } from "./prompt";
+import { buildProvider } from "./provider";
+import { PhaseTracker } from "./steps";
+
+export interface ArtifactInput {
+  text: string;
+  mode: PromptMode;
+  baseHtml: string | null;
+  targetFids?: string[];
+}
+
+export type ArtifactResult =
+  | { ok: true; kind: "none" }
+  | {
+      ok: true;
+      kind: "html";
+      html: string;
+      meta: VersionMeta;
+      label: string;
+      source: VersionSource;
+    }
+  | { ok: false; error: MessageError };
+
+/** 产物管线（模块 05）：提取 / 校验 / 后处理 / 元信息。04 只编排，不重复实现。 */
+export type ArtifactProcessor = (input: ArtifactInput) => Promise<ArtifactResult>;
+
+export interface RunInput {
+  projectId: string;
+  text: string;
+  mode: PromptMode;
+  targetFids?: string[];
+}
+
+export interface RunResult {
+  ok: boolean;
+  versionN?: number;
+  error?: MessageError;
+  aborted?: boolean;
+}
+
+export interface RunHooks {
+  /** 测试与降级用：直接指定模型适配器，跳过 buildProvider */
+  adapter?: ModelAdapter;
+  artifact: ArtifactProcessor;
+  tools?: readonly AgentTool[];
+  signal?: AbortSignal;
+  onDelta?: (delta: string) => void;
+  onSteps?: (steps: Step[]) => void;
+}
+
+const running = new Set<string>();
+
+/**
+ * SDK 把流内异常压成 `run.result.error` 字符串，丢失 code（无法区分 401 / CORS / 超时）。
+ * 包一层适配器保留原始错误对象，映射错误卡时用它（不改 vendored SDK）。
+ */
+function captureErrors(adapter: ModelAdapter): { adapter: ModelAdapter; lastError: () => unknown } {
+  let failure: unknown;
+  const wrapped: ModelAdapter = {
+    id: adapter.id,
+    ...(adapter.supportsImages === undefined ? {} : { supportsImages: adapter.supportsImages }),
+    ...(adapter.contextWindowTokens === undefined ? {} : { contextWindowTokens: adapter.contextWindowTokens }),
+    async *stream(request, signal) {
+      try {
+        yield* adapter.stream(request, signal);
+      } catch (error) {
+        failure = error;
+        throw error;
+      }
+    },
+  };
+  return { adapter: wrapped, lastError: () => failure };
+}
+
+function seedJournal(history: { role: "user" | "assistant"; text: string }[]) {
+  const journal = createMemoryJournal();
+  const sessionId = newId();
+  const events = [
+    { type: "session.created", payload: { protocolVersion: 1 } },
+    ...history.map((message) => ({
+      type: "message.committed",
+      payload: { message: { id: newId(), role: message.role, content: message.text } },
+    })),
+  ];
+  return { journal, sessionId, events };
+}
+
+/** 工具调用只落 journal（tool.started / tool.settled），不经 run.events；跑完后据此还原工具卡。 */
+async function replayToolSteps(
+  journal: ReturnType<typeof createMemoryJournal>,
+  sessionId: string,
+  tracker: PhaseTracker,
+): Promise<number> {
+  const events = await journal.read(sessionId);
+  const names = new Map<string, string>();
+  let calls = 0;
+  for (const event of events) {
+    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    const invocationId = String(payload.invocationId ?? "");
+    if (event.type === "tool.started") {
+      const name = String(payload.name ?? "tool");
+      names.set(invocationId, name);
+      tracker.onToolStart(name, JSON.stringify(payload.input ?? {}));
+      calls += 1;
+    }
+    if (event.type === "tool.settled") {
+      const name = names.get(invocationId) ?? "tool";
+      const content = String(payload.content ?? "");
+      if (payload.outcome === "succeeded") tracker.onToolEnd(name, content);
+      else tracker.onToolError(name, content || "工具调用失败");
+    }
+  }
+  return calls;
+}
+
+export async function runAgent(input: RunInput, hooks: RunHooks): Promise<RunResult> {
+  if (running.has(input.projectId)) {
+    return { ok: false, error: { code: "BUSY", message: "该项目正在生成中，请稍候" } };
+  }
+  // 占位必须在第一个 await 之前完成，否则两个并发调用都能通过守卫。
+  running.add(input.projectId);
+  try {
+    const config = await readModelConfig();
+    if (!config && !hooks.adapter) {
+      return { ok: false, error: { code: "NO_MODEL", message: "尚未配置模型", hint: "打开模型设置填写 API URL 与 Key" } };
+    }
+    return await execute(input, hooks, config);
+  } finally {
+    running.delete(input.projectId);
+  }
+}
+
+async function execute(
+  input: RunInput,
+  hooks: RunHooks,
+  config: Awaited<ReturnType<typeof readModelConfig>>,
+): Promise<RunResult> {
+  const draft = await getDraftVersion(input.projectId);
+  const baseHtml = draft?.html ?? null;
+  const history = (await listMessages(input.projectId))
+    .filter((message) => message.queued !== true)
+    .map((message) => ({ role: message.role, text: message.text }));
+
+  const context = buildContext({ history, userText: input.text, currentHtml: baseHtml });
+  await appendMessage({ projectId: input.projectId, role: "user", text: input.text });
+
+  const baseAdapter = hooks.adapter ?? buildProvider(config!, { signal: hooks.signal });
+  const { adapter, lastError } = captureErrors(baseAdapter);
+  const systemPrompt = buildSystemPrompt({
+    mode: input.mode,
+    hasCurrentApp: baseHtml !== null,
+    ...(input.targetFids === undefined ? {} : { targetFids: input.targetFids }),
+    hasTools: (hooks.tools?.length ?? 0) > 0,
+  });
+
+  const { journal, sessionId, events } = seedJournal(context.history);
+  const writer = await journal.openWriter(sessionId);
+  await writer.commit({ commandId: newId(), expectedSequence: 0, events: events as never });
+  await writer.close();
+
+  const session = await openSession({
+    sessionId,
+    journal,
+    model: adapter,
+    modelId: config?.model ?? "test-model",
+    systemPrompt,
+    ...(hooks.tools === undefined ? {} : { tools: hooks.tools }),
+    // 内置文件 / 终端类工具不注册；只挂 MCP 工具
+    context: false,
+  });
+
+  const tracker = new PhaseTracker();
+  let text = "";
+  let streamFailure: unknown;
+  const publish = () => hooks.onSteps?.(tracker.steps());
+  publish();
+
+  const run = await session.start({ text: context.text });
+  const abort = () => run.cancel("user_cancelled");
+  hooks.signal?.addEventListener("abort", abort, { once: true });
+
+  try {
+    for await (const observation of run.events) {
+      const event = (observation as { event?: { type?: string; delta?: string } }).event;
+      if (observation.type === "model.delta" && event?.type === "text" && typeof event.delta === "string") {
+        text += event.delta;
+        tracker.onDelta(event.delta);
+        hooks.onDelta?.(event.delta);
+        publish();
+      }
+    }
+  } catch (error) {
+    // SDK 通常把流内异常压进 run.result；这里只在事件流本身抛错时兜底，且不重复记用量。
+    if (!hooks.signal?.aborted) {
+      streamFailure = lastError() ?? error;
+    }
+  }
+
+  const result = await run.result;
+  const aborted = result.status === "cancelled" || hooks.signal?.aborted === true;
+
+  // 工具事件只写进 journal，不经 run.events；跑完后从 journal 还原工具卡。
+  const toolCalls = await replayToolSteps(journal, sessionId, tracker);
+  if (toolCalls > 0) await recordUsage({ kind: "tool", toolCalls });
+  publish();
+
+  if (aborted) {
+    tracker.onError("已停止");
+    publish();
+    await appendMessage({ projectId: input.projectId, role: "assistant", text: "已停止", steps: tracker.steps() });
+    await session.close();
+    return { ok: false, aborted: true };
+  }
+
+  tracker.onFinish();
+  publish();
+
+  const usage = {
+    calls: Math.max(1, result.usage.attempts),
+    promptTokens: result.usage.inputTokensKnown,
+    completionTokens: result.usage.outputTokensKnown,
+  };
+  // 成功路径的用量由 commitVersion 统一累加（03 §4.1）；无版本产出的路径在这里补记一次。
+  const recordUsageOnce = async () => {
+    await recordUsage({ kind: "llm", ...usage });
+  };
+
+  if (result.status === "failed" || streamFailure !== undefined) {
+    const mapped = mapProviderError(
+      lastError() ?? streamFailure ?? Object.assign(new Error(result.error ?? "生成失败"), { code: "PROVIDER_ERROR" }),
+    );
+    tracker.onError(mapped.message);
+    publish();
+    await recordUsageOnce();
+    await appendMessage({ projectId: input.projectId, role: "assistant", text: mapped.message, steps: tracker.steps(), error: mapped });
+    await session.close();
+    return { ok: false, error: mapped };
+  }
+
+  const artifact = await hooks.artifact({
+    text,
+    mode: input.mode,
+    baseHtml,
+    ...(input.targetFids === undefined ? {} : { targetFids: input.targetFids }),
+  });
+  await session.close();
+
+  if (!artifact.ok) {
+    tracker.onError(artifact.error.message);
+    publish();
+    await recordUsageOnce();
+    await appendMessage({
+      projectId: input.projectId,
+      role: "assistant",
+      text: artifact.error.message,
+      steps: tracker.steps(),
+      error: artifact.error,
+    });
+    return { ok: false, error: artifact.error };
+  }
+
+  if (artifact.kind === "none") {
+    await recordUsageOnce();
+    await appendMessage({ projectId: input.projectId, role: "assistant", text, steps: tracker.steps() });
+    return { ok: true };
+  }
+
+  const assistant = await appendMessage({ projectId: input.projectId, role: "assistant", text, steps: tracker.steps() });
+  const version = await commitVersion({
+    projectId: input.projectId,
+    html: artifact.html,
+    label: artifact.label,
+    source: artifact.source,
+    meta: artifact.meta,
+    messageId: assistant.id,
+    usage,
+  });
+  tracker.onVerified();
+  publish();
+
+  const project = await getProject(input.projectId);
+  return { ok: true, versionN: version.n, ...(project ? {} : {}) };
+}

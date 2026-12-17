@@ -1,0 +1,304 @@
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createScriptedModel, textResponse, toolResponse } from "@atoms/agent-loop/testing";
+import type { ModelAdapter } from "@atoms/agent-loop";
+import { db } from "../store/dexie";
+import { appendMessage, listMessages } from "../store/messageStore";
+import { createProject, getProject } from "../store/projectStore";
+import { readUsage } from "../store/usageStore";
+import { writeModelConfig } from "../store/settingsStore";
+import type { ModelSetting, VersionMeta } from "../store/types";
+import { getDraftVersion } from "../store/versionStore";
+import { runAgent } from "./runner";
+import type { ArtifactProcessor } from "./runner";
+
+const model: ModelSetting = {
+  connectorId: "model.openai-compatible",
+  protocol: "openai-chat",
+  baseUrl: "https://api.example.com/v1",
+  apiKey: "sk-test-key-value",
+  model: "test-model",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+
+const meta: VersionMeta = {
+  title: "演示",
+  pages: [],
+  accent: "#6C5CE7",
+  bytes: 12,
+  lines: 1,
+  fidCount: 0,
+  collections: [],
+  warnings: [],
+  generatedAt: "2026-01-01T00:00:00.000Z",
+  path: "generate",
+};
+
+/** 产物管线（模块 05）的替身：04 只负责编排，不做提取与校验。 */
+const artifact: ArtifactProcessor = async ({ text, mode }) => {
+  if (mode === "plan") return { ok: true, kind: "none" };
+  if (!text.includes("<!doctype html>")) {
+    return { ok: false, error: { code: "NO_ARTIFACT", message: "输出里没有完整的 HTML 代码块" } };
+  }
+  return { ok: true, kind: "html", html: text.slice(text.indexOf("<!doctype html>")), meta, label: "首次生成", source: "generate" };
+};
+
+const fullHtml = "```html\n<!doctype html><html><body>hi</body></html>\n```";
+
+let projectId: string;
+
+async function seed(configured = true) {
+  projectId = (await createProject({ name: "p", accent: "#000000" })).id;
+  if (configured) await writeModelConfig(model);
+}
+
+beforeEach(async () => {
+  await db.projects.clear();
+  await db.messages.clear();
+  await db.versions.clear();
+  await db.settings.clear();
+  await db.usage.clear();
+});
+
+describe("runAgent · model configuration", () => {
+  it("reports NO_MODEL when nothing is configured", async () => {
+    await seed(false);
+
+    const result = await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { artifact });
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("NO_MODEL");
+  });
+
+  it("does not persist a user message when the model is missing", async () => {
+    await seed(false);
+
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { artifact });
+
+    expect(await listMessages(projectId)).toHaveLength(0);
+  });
+});
+
+describe("runAgent · build", () => {
+  it("streams deltas, records steps and commits a version", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse(`好的\n${fullHtml}`)]);
+    const deltas: string[] = [];
+    const phases: string[] = [];
+
+    const result = await runAgent(
+      { projectId, text: "做一个预约页", mode: "build" },
+      {
+        adapter,
+        artifact,
+        onDelta: (delta) => deltas.push(delta),
+        onSteps: (current) => phases.push(...current.filter((step) => step.kind === "phase").map((step) => step.phase ?? "")),
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.versionN).toBe(1);
+    expect(deltas.join("")).toContain("<!doctype html>");
+    expect(phases).toContain("verify");
+    expect((await getDraftVersion(projectId))?.html).toContain("<!doctype html>");
+  });
+
+  it("stores the user message and the assistant reply with its artifact", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse(`说明\n${fullHtml}`)]);
+
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+
+    const messages = await listMessages(projectId);
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+    expect(messages[0]?.text).toBe("做一个预约页");
+    expect(messages[1]?.artifact?.versionN).toBe(1);
+  });
+
+  it("counts one llm call with the provider usage", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse(fullHtml, { inputTokens: 120, outputTokens: 40 })]);
+
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+
+    expect(await readUsage("llm")).toMatchObject({ calls: 1, promptTokens: 120, completionTokens: 40 });
+  });
+
+  it("sends the system prompt and the user text to the model", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse(fullHtml)]);
+
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+
+    const request = adapter.requests[0];
+    expect(request?.messages[0]?.role).toBe("system");
+    expect(String(request?.messages[0]?.content)).toContain("48KB");
+    expect(JSON.stringify(request?.messages)).toContain("做一个预约页");
+  });
+
+  it("includes the current app html on a modification turn", async () => {
+    await seed();
+    const first = createScriptedModel([textResponse(fullHtml)]);
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter: first, artifact });
+
+    const second = createScriptedModel([textResponse(fullHtml)]);
+    await runAgent({ projectId, text: "把按钮改成蓝色", mode: "build" }, { adapter: second, artifact });
+
+    expect(JSON.stringify(second.requests[0]?.messages)).toContain("<current_app>");
+    expect(String(second.requests[0]?.messages[0]?.content)).toContain("<atoms-patch>");
+  });
+
+  it("passes the previous turns to the model as history", async () => {
+    await seed();
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter: createScriptedModel([textResponse(fullHtml)]), artifact });
+
+    const second = createScriptedModel([textResponse(fullHtml)]);
+    await runAgent({ projectId, text: "再改一下", mode: "build" }, { adapter: second, artifact });
+
+    expect(JSON.stringify(second.requests[0]?.messages)).toContain("做一个预约页");
+  });
+});
+
+describe("runAgent · plan", () => {
+  it("succeeds without producing a version", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse("方案：三个区块")]);
+
+    const result = await runAgent({ projectId, text: "先规划", mode: "plan" }, { adapter, artifact });
+
+    expect(result.ok).toBe(true);
+    expect(result.versionN).toBeUndefined();
+    expect(await getDraftVersion(projectId)).toBeUndefined();
+    expect((await getProject(projectId))?.draftVersion).toBe(0);
+  });
+});
+
+describe("runAgent · failure", () => {
+  it("records a readable error card and keeps the previous version", async () => {
+    await seed();
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter: createScriptedModel([textResponse(fullHtml)]), artifact });
+
+    const failing: ModelAdapter = {
+      id: "failing",
+      async *stream() {
+        throw Object.assign(new Error("Model API HTTP 401"), { name: "SDKError", code: "HTTP_401" });
+      },
+    };
+    const result = await runAgent({ projectId, text: "再改一下", mode: "build" }, { adapter: failing, artifact });
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("AUTH");
+    const messages = await listMessages(projectId);
+    expect(messages.at(-1)?.error?.code).toBe("AUTH");
+    expect((await getDraftVersion(projectId))?.n).toBe(1);
+  });
+
+  it("counts a failed call in the usage pill", async () => {
+    await seed();
+    const failing: ModelAdapter = {
+      id: "failing",
+      async *stream() {
+        throw Object.assign(new Error("boom"), { name: "SDKError", code: "HTTP_500" });
+      },
+    };
+
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter: failing, artifact });
+
+    expect((await readUsage("llm"))?.calls).toBe(1);
+  });
+
+  it("surfaces an artifact pipeline failure without committing a version", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse("我只回答文字")]);
+
+    const result = await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("NO_ARTIFACT");
+    expect((await getProject(projectId))?.draftVersion).toBe(0);
+    expect((await listMessages(projectId)).at(-1)?.error?.code).toBe("NO_ARTIFACT");
+  });
+});
+
+describe("runAgent · abort", () => {
+  it("stops the run and keeps the already committed version", async () => {
+    await seed();
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter: createScriptedModel([textResponse(fullHtml)]), artifact });
+
+    const controller = new AbortController();
+    const slow: ModelAdapter = {
+      id: "slow",
+      async *stream(_request, signal) {
+        yield { type: "text", delta: "生成中" };
+        controller.abort();
+        signal.throwIfAborted();
+      },
+    };
+
+    const result = await runAgent(
+      { projectId, text: "再改一下", mode: "build" },
+      { adapter: slow, artifact, signal: controller.signal },
+    );
+
+    expect(result.aborted).toBe(true);
+    expect((await getDraftVersion(projectId))?.n).toBe(1);
+    expect((await listMessages(projectId)).at(-1)?.text).toContain("已停止");
+  });
+});
+
+describe("runAgent · tools", () => {
+  it("records a tool step and continues the run", async () => {
+    await seed();
+    const adapter = createScriptedModel([toolResponse("venue_search", { city: "上海" }), textResponse(fullHtml)]);
+    const toolNames: string[] = [];
+
+    const result = await runAgent(
+      { projectId, text: "做一个预约页", mode: "build" },
+      {
+        adapter,
+        artifact,
+        tools: [
+          {
+            name: "venue_search",
+            description: "search venues",
+            inputSchema: { type: "object", properties: { city: { type: "string" } } },
+            execution: "parallel",
+            effect: "read",
+            async execute() {
+              return { outcome: "succeeded", content: '{"venues":[]}' };
+            },
+          },
+        ],
+        onSteps: (current) => toolNames.push(...current.filter((step) => step.kind === "tool").map((step) => step.toolName ?? "")),
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(toolNames).toContain("venue_search");
+    expect((await readUsage("tool"))?.toolCalls).toBe(1);
+  });
+});
+
+describe("runAgent · queue", () => {
+  it("refuses a concurrent run for the same project", async () => {
+    await seed();
+    const adapter = createScriptedModel([textResponse(fullHtml)]);
+
+    const first = runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+    const second = await runAgent({ projectId, text: "同时再发一条", mode: "build" }, { adapter, artifact });
+
+    expect(second.ok).toBe(false);
+    expect(second.error?.code).toBe("BUSY");
+    await first;
+  });
+
+  it("ignores queued messages when assembling history", async () => {
+    await seed();
+    await appendMessage({ projectId, role: "user", text: "排队中的消息", queued: true });
+    const adapter = createScriptedModel([textResponse(fullHtml)]);
+
+    await runAgent({ projectId, text: "做一个预约页", mode: "build" }, { adapter, artifact });
+
+    expect(JSON.stringify(adapter.requests[0]?.messages)).not.toContain("排队中的消息");
+  });
+});
