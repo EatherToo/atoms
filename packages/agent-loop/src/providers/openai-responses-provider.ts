@@ -174,6 +174,16 @@ export class OpenAIResponsesProvider extends ModelProvider {
           delta: event.delta,
         };
       }
+      if (
+        type === "response.reasoning_text.delta" &&
+        typeof event.delta === "string"
+      ) {
+        yield {
+          type: "reasoning.summary",
+          id: String(event.item_id ?? event.output_index ?? 0),
+          delta: event.delta,
+        };
+      }
       const item = event.item;
       if (
         (type === "response.output_item.added" ||

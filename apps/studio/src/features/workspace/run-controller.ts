@@ -74,6 +74,7 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
     steps: [],
     streamText: "",
     reasoningText: "",
+    streamingTools: [],
     startedAt: Date.now(),
   });
 
@@ -96,6 +97,10 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
         onSteps: (steps) => useRunViewStore.getState().setSteps(projectId, steps),
         onDelta: (delta) => useRunViewStore.getState().appendStream(projectId, delta),
         onReasoning: (delta) => useRunViewStore.getState().appendReasoning(projectId, delta),
+        onToolDraftStart: (id, name) => useRunViewStore.getState().startToolDraft(projectId, id, name),
+        onToolDraftDelta: (id, delta) =>
+          useRunViewStore.getState().appendToolDraftArgs(projectId, id, delta),
+        onToolDraftClear: () => useRunViewStore.getState().clearToolDrafts(projectId),
       },
     );
   } catch (error) {

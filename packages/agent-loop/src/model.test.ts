@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ResponseAccumulator, parseSSE, runModelStep } from './model.js';
 import type { ModelAdapter, ModelEvent } from './contracts.js';
-import { AnthropicProvider, OpenAIChatProvider } from './providers.js';
+import { AnthropicProvider, OpenAIChatProvider, OpenAIResponsesProvider } from './providers.js';
 
 describe('model transport and attempt isolation', () => {
   it('standardizes real context usage without double-counting cached OpenAI tokens', async () => {
@@ -49,6 +49,21 @@ describe('model transport and attempt isolation', () => {
     const summaries = events.filter((event): event is Extract<ModelEvent, { type: 'reasoning.summary' }> => event.type === 'reasoning.summary');
     expect(summaries.map(event => event.delta).join('')).toBe('先想一下');
     expect(summaries[0]?.id).toBe('thinking:0');
+  });
+
+  it('streams DeepSeek Responses reasoning_text deltas as reasoning summaries', async () => {
+    const provider = new OpenAIResponsesProvider({ apiKey: () => 'key', fetch: async () => new Response([
+      { type: 'response.reasoning_text.delta', item_id: 'rs1', output_index: 0, delta: '先想' },
+      { type: 'response.reasoning_text.delta', item_id: 'rs1', output_index: 0, delta: '一下' },
+      { type: 'response.output_text.delta', delta: '完成' },
+      { type: 'response.completed', response: { status: 'completed' } }
+    ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')) });
+    const events: ModelEvent[] = [];
+    for await (const event of provider.stream({ model: 'deepseek-flash', messages: [], tools: [], maxOutputTokens: 100 }, new AbortController().signal)) events.push(event);
+    const summaries = events.filter((event): event is Extract<ModelEvent, { type: 'reasoning.summary' }> => event.type === 'reasoning.summary');
+    expect(summaries.map(event => event.delta).join('')).toBe('先想一下');
+    expect(summaries[0]?.id).toBe('rs1');
+    expect(events).toContainEqual({ type: 'text', delta: '完成' });
   });
 
   it('parses multiline SSE and arbitrary UTF-8 byte boundaries', async () => {

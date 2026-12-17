@@ -185,7 +185,7 @@ export function StepTimeline({ steps, now }: { steps: Step[]; now: number }) {
     steps.find((step) => step.kind === "phase" && step.phase === phase),
   ).filter((step): step is Step => Boolean(step));
   const tools = steps.filter((step) => step.kind === "tool");
-  const done = steps.filter((step) => step.status === "done").length;
+  const donePhases = phaseSteps.filter((step) => step.status === "done").length;
   const running = steps.some((step) => step.status === "running");
   const errored = steps.some((step) => step.status === "error");
   const ordered = [
@@ -213,7 +213,11 @@ export function StepTimeline({ steps, now }: { steps: Step[]; now: number }) {
           {running ? "Agent 正在执行" : errored ? "Agent 执行遇到问题" : "Agent 执行记录"}
         </div>
         <span className="text-[10.5px] tabular-nums text-ink-3">
-          {phaseSteps.length > 0 ? `${done}/${steps.length} 步` : `${steps.length} 个工具调用`}
+          {phaseSteps.length > 0
+            ? `${donePhases}/${running ? PHASE_ORDER.length : phaseSteps.length} 阶段${
+                tools.length > 0 ? ` · ${tools.length} 工具` : ""
+              }`
+            : `${steps.length} 个工具调用`}
         </span>
       </div>
       <div className="space-y-1 px-2.5 py-2">
@@ -225,6 +229,41 @@ export function StepTimeline({ steps, now }: { steps: Step[]; now: number }) {
           ),
         )}
       </div>
+    </div>
+  );
+}
+
+export function StreamingToolCalls({
+  tools,
+}: {
+  tools: { id: string; name: string; argsText: string }[];
+}) {
+  if (tools.length === 0) return null;
+  return (
+    <div className="atoms-rise space-y-1.5">
+      {tools.map((tool) => (
+        <div
+          key={tool.id}
+          className="atoms-rise rounded-card border border-brand/20 bg-brand-soft/40 px-3 py-2"
+        >
+          <div className="flex items-center gap-2">
+            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-button bg-panel text-brand">
+              <Wrench size={11} strokeWidth={1.8} />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
+              准备调用工具 · {tool.name}
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-[10.5px] text-ink-3">
+              <Loader2 size={11} className="atoms-spin text-brand" />
+              生成参数中…
+            </span>
+          </div>
+          <pre className="atoms-scroll mt-1.5 max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded bg-panel px-2 py-1 font-mono text-[10.5px] leading-relaxed text-ink-2">
+            {tool.argsText ? tool.argsText.slice(-800) : "等待模型返回工具参数…"}
+            <span className="atoms-caret" aria-hidden />
+          </pre>
+        </div>
+      ))}
     </div>
   );
 }

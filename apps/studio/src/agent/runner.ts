@@ -93,6 +93,9 @@ export interface RunHooks {
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
   onReasoning?: (delta: string) => void;
+  onToolDraftStart?: (id: string, name: string) => void;
+  onToolDraftDelta?: (id: string, delta: string) => void;
+  onToolDraftClear?: () => void;
   onSteps?: (steps: Step[]) => void;
 }
 
@@ -212,6 +215,7 @@ async function execute(
   const tools = hooks.tools?.map((tool): AgentTool => ({
     ...tool,
     async execute(input, context) {
+      hooks.onToolDraftClear?.();
       tracker.onToolStart(tool.name, JSON.stringify(input ?? {}), context.invocationId);
       toolCalls += 1;
       publish();
@@ -266,7 +270,9 @@ async function execute(
 
   try {
     for await (const observation of run.events) {
-      const event = (observation as { event?: { type?: string; delta?: string } }).event;
+      const event = (
+        observation as { event?: { type?: string; delta?: string; id?: string; name?: string } }
+      ).event;
       if (observation.type === "model.delta" && event?.type === "text" && typeof event.delta === "string") {
         text += event.delta;
         tracker.onDelta(event.delta);
@@ -278,6 +284,20 @@ async function execute(
         typeof event.delta === "string"
       ) {
         hooks.onReasoning?.(event.delta);
+      } else if (
+        observation.type === "model.delta" &&
+        event?.type === "tool.start" &&
+        typeof event.id === "string" &&
+        typeof event.name === "string"
+      ) {
+        hooks.onToolDraftStart?.(event.id, event.name);
+      } else if (
+        observation.type === "model.delta" &&
+        event?.type === "tool.delta" &&
+        typeof event.id === "string" &&
+        typeof event.delta === "string"
+      ) {
+        hooks.onToolDraftDelta?.(event.id, event.delta);
       }
     }
   } catch (error) {
@@ -364,7 +384,9 @@ async function execute(
     let retryFailure: unknown;
     try {
       for await (const observation of retryRun.events) {
-        const event = (observation as { event?: { type?: string; delta?: string } }).event;
+        const event = (
+          observation as { event?: { type?: string; delta?: string; id?: string; name?: string } }
+        ).event;
         if (observation.type === "model.delta" && event?.type === "text" && typeof event.delta === "string") {
           retryText += event.delta;
           tracker.onDelta(event.delta);
@@ -376,6 +398,20 @@ async function execute(
           typeof event.delta === "string"
         ) {
           hooks.onReasoning?.(event.delta);
+        } else if (
+          observation.type === "model.delta" &&
+          event?.type === "tool.start" &&
+          typeof event.id === "string" &&
+          typeof event.name === "string"
+        ) {
+          hooks.onToolDraftStart?.(event.id, event.name);
+        } else if (
+          observation.type === "model.delta" &&
+          event?.type === "tool.delta" &&
+          typeof event.id === "string" &&
+          typeof event.delta === "string"
+        ) {
+          hooks.onToolDraftDelta?.(event.id, event.delta);
         }
       }
     } catch (error) {

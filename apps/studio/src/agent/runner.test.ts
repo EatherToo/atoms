@@ -124,6 +124,53 @@ describe("runAgent · build", () => {
     expect(JSON.stringify(request.messages)).toContain("image/png");
   });
 
+  it("streams tool call names and argument deltas before the tool starts executing", async () => {
+    await seed();
+    const adapter = createScriptedModel([
+      [
+        { type: "tool.start", id: "call-1", name: "venue_search" },
+        { type: "tool.delta", id: "call-1", delta: '{"city":' },
+        { type: "tool.delta", id: "call-1", delta: '"上海"}' },
+        { type: "usage", usage: { inputTokens: 10, outputTokens: 2 } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      textResponse(fullHtml),
+    ]);
+    const started: string[] = [];
+    let args = "";
+    let cleared = 0;
+    const result = await runAgent(
+      { projectId, text: "做一个预约页", mode: "build" },
+      {
+        adapter,
+        artifact,
+        tools: [
+          {
+            name: "venue_search",
+            description: "search venues",
+            inputSchema: { type: "object", properties: { city: { type: "string" } } },
+            execution: "parallel",
+            effect: "read",
+            async execute() {
+              return { outcome: "succeeded", content: '{"venues":[]}' };
+            },
+          },
+        ],
+        onToolDraftStart: (id, name) => started.push(`${id}:${name}`),
+        onToolDraftDelta: (_id, delta) => {
+          args += delta;
+        },
+        onToolDraftClear: () => {
+          cleared += 1;
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    expect(started).toEqual(["call-1:venue_search"]);
+    expect(args).toBe('{"city":"上海"}');
+    expect(cleared).toBeGreaterThan(0);
+  });
+
   it("streams reasoning summaries to the live hook before the answer text", async () => {
     await seed();
     const adapter = createScriptedModel([

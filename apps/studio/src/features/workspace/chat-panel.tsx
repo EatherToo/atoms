@@ -24,6 +24,7 @@ import {
   ReasoningPanel,
   StepTimeline,
   StreamingTurn,
+  StreamingToolCalls,
   ThreadMessageRow,
   stripArtifactMarkup,
 } from "./message-view";
@@ -274,8 +275,12 @@ export function ChatPanel({ projectId }: { projectId: string }) {
                   </span>
                 </div>
                 <StepTimeline steps={activeRun.steps} now={now} />
+                <StreamingToolCalls tools={activeRun.streamingTools} />
                 <ReasoningPanel text={activeRun.reasoningText} />
-                <StreamingTurn text={activeRun.streamText} />
+                {activeRun.streamText.trim() !== "" ||
+                (activeRun.reasoningText.trim() === "" && activeRun.streamingTools.length === 0) ? (
+                  <StreamingTurn text={activeRun.streamText} />
+                ) : null}
               </div>
             </div>
           ) : null}
