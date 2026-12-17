@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { App } from "./app";
 import { db } from "../store/dexie";
 import { useUiStore } from "../store/uiStore";
+import { readPublishKey } from "../store/settingsStore";
 
 beforeEach(async () => {
   window.history.replaceState({}, "", "/");
@@ -24,6 +25,15 @@ describe("App shell", () => {
     expect(screen.getByText("Templates")).toBeTruthy();
     expect(screen.getByText("Discover")).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/今日 0 次/)).toBeTruthy());
+  });
+
+  it("saves a publish key from a shared Studio link and removes it from the URL", async () => {
+    window.history.replaceState({}, "", "/?publishKey=link-publish-key&from=share#section");
+    render(<App />);
+    await waitFor(async () => expect(await readPublishKey()).toBe("link-publish-key"));
+    await waitFor(() => expect(window.location.search).toBe("?from=share"));
+    expect(window.location.hash).toBe("#section");
+    expect(await screen.findByText("已从链接保存发布许可码")).toBeTruthy();
   });
 
   it("renders empty Projects, Templates and Discover routes", async () => {
