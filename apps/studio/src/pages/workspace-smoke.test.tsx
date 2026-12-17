@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { extractMeta, postProcess } from "@atoms/design-patch";
 import { App } from "../app/app";
 import { db } from "../store/dexie";
@@ -48,5 +48,14 @@ describe("Workspace smoke", () => {
     expect(screen.getByText("Code")).toBeTruthy();
     expect(screen.getByLabelText("输入修改要求")).toBeTruthy();
     await waitFor(() => expect(iframe.getAttribute("srcdoc") ?? "").toContain("atoms-bridge"));
+  });
+
+  it("navigates back to the home page from the workspace top bar", async () => {
+    const project = await seed();
+    window.history.replaceState({}, "", `/p/${project.id}`);
+    render(<App />);
+    const home = await screen.findByLabelText("回到首页");
+    fireEvent.click(home);
+    expect(await screen.findByText("想法进来，应用出去。")).toBeTruthy();
   });
 });

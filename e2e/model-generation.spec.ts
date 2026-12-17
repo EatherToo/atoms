@@ -73,6 +73,14 @@ async function mockModelApi(page: Page, maxTokensSeen: number[], chatBodies: unk
     }
     if (url.pathname === "/v1/chat/completions") {
       const body = request.postDataJSON() as { max_tokens?: number };
+      if (body.max_tokens === 512) {
+        await route.fulfill({
+          status: 200,
+          headers: { ...CORS_HEADERS, "content-type": "text/event-stream; charset=utf-8" },
+          body: sse(textChunks("周末市集预约", "stop")),
+        });
+        return;
+      }
       const maxTokens = body.max_tokens ?? 0;
       maxTokensSeen.push(maxTokens);
       chatBodies.push(body);
@@ -120,6 +128,7 @@ test("auto-fetches the model and generates a full HTML app without a 4K output c
   if (process.env.E2E_SCREENSHOT) {
     await page.screenshot({ path: process.env.E2E_SCREENSHOT, fullPage: false });
   }
+  await expect(page.getByText("周末市集预约").first()).toBeVisible({ timeout: 10_000 });
   expect(maxTokensSeen.length).toBeGreaterThan(0);
   expect(maxTokensSeen[0]).toBeGreaterThanOrEqual(8192);
 
@@ -138,6 +147,8 @@ test("auto-fetches the model and generates a full HTML app without a 4K output c
   expect(JSON.stringify(chatBodies[1])).toContain("image_url");
   await expect(page.getByAltText("用户上传的参考图")).toBeVisible();
   await expect(page.getByLabel("停止生成")).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByText("Agent 正在执行")).toHaveCount(0);
+  await expect(page.getByText("校验与渲染预览").last()).toBeVisible();
   if (process.env.E2E_IMAGE_SCREENSHOT) {
     await page.screenshot({ path: process.env.E2E_IMAGE_SCREENSHOT, fullPage: false });
   }

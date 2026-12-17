@@ -54,7 +54,7 @@ describe("HomePage composer", () => {
     await waitFor(() => expect(screen.getByText("WORKSPACE")).toBeTruthy());
     const projects = await listProjects();
     expect(projects).toHaveLength(1);
-    expect(projects[0]?.name).toBe("做一个周末市集摊位预约页");
+    expect(projects[0]?.name).toBe("未命名应用");
     expect(takePendingPrompt(projects[0]!.id)).toEqual({ text: "做一个周末市集摊位预约页", mode: "build" });
   });
 

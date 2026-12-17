@@ -1,6 +1,7 @@
 import { buildMcpAgentTools } from "../../agent/mcp-tools";
 import { processArtifact } from "../../agent/artifact";
 import { runAgent, type ArtifactProcessor, type RunResult } from "../../agent/runner";
+import { autoNameProject } from "../../agent/title";
 import type { PromptMode } from "../../agent/prompt";
 import { appendMessage, dequeueMessage, removeQueued } from "../../store/messageStore";
 import { readMcpServers } from "../../store/settingsStore";
@@ -110,6 +111,7 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
   }
 
   options.onFinish?.(result);
+  if (result.ok) void autoNameProject(projectId);
   if (!result.aborted) await drainProjectQueue(projectId);
   return result;
 }

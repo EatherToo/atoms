@@ -9,6 +9,8 @@ import { deleteProject } from "../../store/projectStore";
 import { exportProject } from "../../store/exportImport";
 import { readUiSettings, updateUiSettings } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
+import { UNTITLED_PROJECT_NAME } from "../../lib/format";
+import { autoNameProject } from "../../agent/title";
 import { copyText, downloadText } from "../../lib/download";
 import { composeExportHtml } from "@atoms/app-runtime";
 import { projectExportFileName } from "../projects/project-io";
@@ -51,6 +53,7 @@ export function WorkspaceView({ project }: { project: Project }) {
         ...(pending.images && pending.images.length > 0 ? { images: pending.images } : {}),
       });
     }
+    if (project.name !== UNTITLED_PROJECT_NAME) void autoNameProject(projectId);
     return () => {
       useDesignStore.getState().reset();
       useUiStore.getState().setCurrentProject(null);

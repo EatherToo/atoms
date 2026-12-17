@@ -57,6 +57,24 @@ export function stripArtifactMarkup(text: string): string {
     .trim();
 }
 
+/** Old messages written before final-step persistence may still contain a running step. */
+export function settlePersistedSteps(message: Pick<Message, "steps" | "error" | "createdAt">): Step[] {
+  const steps = message.steps ?? [];
+  if (!steps.some((step) => step.status === "running")) return steps;
+  const parsed = Date.parse(message.createdAt);
+  const settledAt = Number.isFinite(parsed) ? parsed : Date.now();
+  return steps.map((step) =>
+    step.status === "running"
+      ? {
+          ...step,
+          status: message.error ? ("error" as const) : ("done" as const),
+          endedAt: step.endedAt ?? settledAt,
+          ...(message.error && !step.error ? { error: message.error.message } : {}),
+        }
+      : step,
+  );
+}
+
 function duration(step: Step, now: number): string {
   const end = step.endedAt ?? (step.status === "running" ? now : undefined);
   if (end === undefined) return "";
@@ -320,13 +338,14 @@ export function ThreadMessageRow({
 
   const assistantText = message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
   const hasError = Boolean(raw?.error);
+  const displaySteps = raw ? settlePersistedSteps(raw) : [];
   return (
     <div className="atoms-rise flex items-start gap-2.5">
       <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand to-[#9b8cff] text-[10px] font-bold text-white shadow-card">
         A
       </span>
       <div className="min-w-0 flex-1 space-y-2">
-        {raw?.steps && raw.steps.length > 0 ? <StepTimeline steps={raw.steps} now={now} /> : null}
+        {displaySteps.length > 0 ? <StepTimeline steps={displaySteps} now={now} /> : null}
         {!hasError && assistantText.trim() !== "" ? (
           <div className="px-0.5">
             <MessagePrimitive.Parts components={{ Text: MarkdownText }} />

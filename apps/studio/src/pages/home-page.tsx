@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ArrowUp, ChevronDown, Loader2, Plus, X } from "lucide-react";
-import { relativeTime, titleFromPrompt } from "../lib/format";
+import { relativeTime, UNTITLED_PROJECT_NAME } from "../lib/format";
 import {
   IMAGE_ACCEPT,
   appendImageBatch,
@@ -111,7 +111,7 @@ export function HomePage() {
     }
     setSubmitting(true);
     try {
-      const project = await createProject({ name: titleFromPrompt(prompt), accent: accentFor(prompt) });
+      const project = await createProject({ name: UNTITLED_PROJECT_NAME, accent: accentFor(prompt) });
       setPendingPrompt(project.id, prompt, mode, pendingImages);
       navigate(`/p/${project.id}`);
     } catch (error) {

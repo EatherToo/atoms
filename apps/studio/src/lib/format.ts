@@ -26,9 +26,11 @@ export function truncateLabel(value: string, max = 16): string {
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
 }
 
+export const UNTITLED_PROJECT_NAME = "未命名应用";
+
 export function titleFromPrompt(prompt: string): string {
   const text = prompt.trim().replace(/\s+/g, " ");
-  return text.length > 16 ? `${text.slice(0, 16)}` : text || "未命名应用";
+  return text.length > 16 ? `${text.slice(0, 16)}` : text || UNTITLED_PROJECT_NAME;
 }
 
 export function formatMs(ms: number): string {

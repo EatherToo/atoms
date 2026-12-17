@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, PanelLeftClose, PanelLeftOpen, Share2 } from "lucide-react";
+import { ChevronDown, House, PanelLeftClose, PanelLeftOpen, Share2 } from "lucide-react";
 import { composeExportHtml } from "@atoms/app-runtime";
 import type { Project } from "../../store/types";
 import { deleteProject, duplicateProject, publishButtonState, renameProject } from "../../store/projectStore";
@@ -62,6 +62,16 @@ export function WorkspaceTopBar({
   return (
     <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-3">
       <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          aria-label="回到首页"
+          title="回到首页"
+          onClick={() => navigate("/")}
+          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-button px-2 text-[12px] text-ink-2 hover:bg-line-soft"
+        >
+          <House size={14} strokeWidth={1.75} />
+          <span className="hidden sm:inline">首页</span>
+        </button>
         <button
           type="button"
           aria-label={chatCollapsed ? "展开聊天栏" : "折叠聊天栏"}
