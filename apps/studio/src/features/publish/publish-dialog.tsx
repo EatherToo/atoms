@@ -15,6 +15,7 @@ import { useUiStore } from "../../store/uiStore";
 import { useConsoleStore } from "../../bridge/consoleStore";
 import { copyText, downloadText } from "../../lib/download";
 import { formatBytes, relativeTime } from "../../lib/format";
+import { maskSecret } from "../../lib/redact";
 import { publishedUrl, publishSitePrefix } from "../../lib/env";
 import { isValidSlug, randomSlug, slugIssue } from "../../lib/slug";
 import { projectExportFileName } from "../projects/project-io";
@@ -345,6 +346,43 @@ export function PublishDialog({
             </Dialog.Close>
           </div>
 
+          <section className="mb-3">
+            {savedKey && !editingKey ? (
+              <div className="flex items-center justify-between gap-2 rounded-input border border-line bg-sidebar px-2.5 py-1.5 text-[11.5px] text-ink-2">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span>已保存发布许可码</span>
+                  <span className="truncate font-mono text-ink-3">{maskSecret(savedKey)}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingKey(true);
+                    setKeyInput("");
+                  }}
+                  className="shrink-0 text-brand underline-offset-2 hover:underline"
+                >
+                  更换
+                </button>
+              </div>
+            ) : (
+              <>
+                <label className="mb-1 block text-[12px] font-medium" htmlFor="publish-key-input">
+                  发布许可码
+                </label>
+                <input
+                  id="publish-key-input"
+                  type="password"
+                  value={keyInput}
+                  onChange={(event) => setKeyInput(event.target.value)}
+                  onBlur={() => void saveKey()}
+                  placeholder="由部署者提供，用于防止未授权发布"
+                  className="h-8 w-full rounded-input border border-line bg-panel px-2.5 text-[12px] outline-none focus:border-brand/60"
+                />
+                <p className="mt-1 text-[11px] text-ink-3">由部署者提供，用于防止未授权发布。</p>
+              </>
+            )}
+          </section>
+
           {showSuccess ? (
             <div className="flex-1 space-y-3">
               <div className="rounded-card border border-ok/30 bg-ok/5 px-3 py-2 text-[12px] text-ok">✓ 已发布</div>
@@ -400,35 +438,6 @@ export function PublishDialog({
             </div>
           ) : (
             <div className="flex-1 space-y-3">
-              {!savedKey || editingKey ? (
-                <section>
-                  <label className="mb-1 block text-[12px] font-medium" htmlFor="publish-key-input">
-                    发布许可码
-                  </label>
-                  {savedKey && !editingKey ? (
-                    <div className="flex items-center justify-between rounded-input border border-line px-2.5 py-1.5 text-[12px] text-ink-2">
-                      <span>已保存发布许可码</span>
-                      <button type="button" onClick={() => setEditingKey(true)} className="text-brand underline-offset-2 hover:underline">
-                        更改
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <input
-                        id="publish-key-input"
-                        type="password"
-                        value={keyInput}
-                        onChange={(event) => setKeyInput(event.target.value)}
-                        onBlur={() => void saveKey()}
-                        placeholder="由部署者提供，用于防止未授权发布"
-                        className="h-8 w-full rounded-input border border-line px-2.5 text-[12px] outline-none focus:border-brand/60"
-                      />
-                      <p className="mt-1 text-[11px] text-ink-3">由部署者提供，用于防止未授权发布。</p>
-                    </>
-                  )}
-                </section>
-              ) : null}
-
               <section>
                 <label className="mb-1 block text-[12px] font-medium" htmlFor="publish-slug-input">
                   网站地址

@@ -7,7 +7,7 @@ import { PublishDialog } from "./publish-dialog";
 import { db } from "../../store/dexie";
 import { createProject, getProject } from "../../store/projectStore";
 import { commitVersion } from "../../store/versionStore";
-import { writePublishKey, writeSetting } from "../../store/settingsStore";
+import { readPublishKey, writePublishKey, writeSetting } from "../../store/settingsStore";
 import { clearConsole, pushConsoleEntry, useConsoleStore } from "../../bridge/consoleStore";
 import type { Project } from "../../store/types";
 
@@ -76,6 +76,23 @@ describe("PublishDialog", () => {
     render(<PublishDialog open onOpenChange={() => {}} project={project} />);
     await waitFor(() => expect(screen.getByText("该地址已被占用")).toBeTruthy());
     expect((screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows the saved publish key masked and lets the user replace it", async () => {
+    const project = await seed();
+    await writePublishKey("old-publish-secret");
+    mockFetch({ ok: true, data: { available: true } });
+    render(<PublishDialog open onOpenChange={() => {}} project={project} />);
+
+    expect(await screen.findByText("已保存发布许可码")).toBeTruthy();
+    expect(screen.queryByText("old-publish-secret")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "更换" }));
+    const input = (await screen.findByLabelText("发布许可码")) as HTMLInputElement;
+    expect(input.value).toBe("");
+    fireEvent.change(input, { target: { value: "new-publish-secret" } });
+    fireEvent.blur(input);
+    await waitFor(async () => expect(await readPublishKey()).toBe("new-publish-secret"));
+    await waitFor(() => expect(screen.getByText("已保存发布许可码")).toBeTruthy());
   });
 
   it("closes on Escape via Radix dialog", async () => {
