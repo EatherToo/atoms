@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>读书会 · 活动报名（示例）</title>
+<meta name="description" content="Discover 示例应用：春日读书会活动报名。预置 8 位书友的报名记录，可体验搜索、按场次筛选与邮箱去重。">
+<style>
+:root{--primary:#2F6B4F;--bg:#F6FAF5;--surface:#FFFFFF;--text:#1D2A22;--muted:#63746A;--radius:16px;--line:color-mix(in srgb,var(--muted) 22%,transparent);--tint:color-mix(in srgb,var(--primary) 9%,var(--bg));--ok:#1F6B3A;--danger:#A5322B}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-serif,Georgia,"Songti SC","Noto Serif SC",serif;line-height:1.65;-webkit-font-smoothing:antialiased}
+.wrap{max-width:900px;margin:0 auto;padding:34px 20px 56px}
+.hero{padding:6px 0 24px}
+.eyebrow{margin:0 0 8px;font-family:ui-sans-serif,system-ui,sans-serif;font-size:12px;letter-spacing:.18em;font-weight:700;color:var(--primary)}
+h1{margin:0 0 12px;font-size:clamp(28px,6vw,42px);line-height:1.16;letter-spacing:-.01em}
+.lead{margin:0;max-width:48ch;color:var(--muted)}
+.panel{margin-top:18px;padding:22px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 6px 22px color-mix(in srgb,var(--text) 5%,transparent)}
+.panel-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 14px;margin-bottom:14px}
+h2{margin:0;font-size:21px}
+h3{margin:0;font-size:17px}
+.hint{margin:0;font-size:13px;color:var(--muted);font-family:ui-sans-serif,system-ui,sans-serif}
+.sessions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.session{padding:16px;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) - 5px)}
+.session h3{color:var(--primary)}
+.session .when{margin:6px 0 0;font-size:13px;color:var(--muted);font-family:ui-sans-serif,system-ui,sans-serif}
+.capacity-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;margin-bottom:8px;font-family:ui-sans-serif,system-ui,sans-serif}
+.capacity-row strong{font-size:14px}
+.capacity-note{font-size:13px;color:var(--muted)}
+.meter{height:8px;margin:0 0 18px;background:var(--tint);border-radius:99px;overflow:hidden}
+.meter-fill{height:100%;width:0;background:var(--primary);border-radius:99px;transition:width .25s ease}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.field{margin-bottom:14px}
+.field-wide{grid-column:1 / -1}
+label{display:block;margin-bottom:5px;font-family:ui-sans-serif,system-ui,sans-serif;font-size:13px;font-weight:600}
+input,select{width:100%;padding:10px 12px;font:inherit;font-family:ui-sans-serif,system-ui,sans-serif;font-size:15px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) - 8px)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+button{font:inherit;font-family:ui-sans-serif,system-ui,sans-serif;cursor:pointer;border-radius:calc(var(--radius) - 8px);transition:background .15s ease,border-color .15s ease}
+button:disabled{opacity:.55;cursor:not-allowed}
+.primary{width:100%;padding:12px 16px;font-weight:700;color:var(--surface);background:var(--primary);border:1px solid var(--primary)}
+.primary:hover:not(:disabled){background:color-mix(in srgb,var(--primary) 86%,var(--text))}
+.ghost{padding:9px 12px;font-size:13px;color:var(--text);background:var(--surface);border:1px solid var(--line)}
+.ghost:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+.error{margin:0 0 12px;padding:10px 12px;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;color:var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 30%,transparent);border-radius:calc(var(--radius) - 8px)}
+.status{margin:0 0 12px;padding:10px 12px;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;color:var(--ok);background:color-mix(in srgb,var(--ok) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--ok) 28%,transparent);border-radius:calc(var(--radius) - 8px)}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.filters .field{margin:0}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.person{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;padding:12px 14px;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) - 6px)}
+.person-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
+.person-name{font-weight:700}
+.person-email{font-family:ui-sans-serif,system-ui,sans-serif;font-size:13px;color:var(--muted)}
+.person-session{font-size:13px;color:var(--primary)}
+.empty{margin:12px 0 0;padding:18px;text-align:center;font-family:ui-sans-serif,system-ui,sans-serif;font-size:14px;color:var(--muted);background:var(--tint);border:1px dashed var(--line);border-radius:calc(var(--radius) - 6px)}
+.foot{margin-top:28px;font-size:12px;color:var(--muted);text-align:center}
+.foot p{margin:0}
+@media (max-width:720px){.sessions{grid-template-columns:1fr}}
+@media (max-width:480px){.wrap{padding:22px 14px 40px}.panel{padding:16px}.fields,.filters{grid-template-columns:1fr}.field-wide{grid-column:auto}.person{align-items:flex-start}}
+</style>
+<script type="application/json" id="atoms-backend">{"collections":{"signups":{"unique":[["email"]],"maxRows":24}}}</script>
+</head>
+<body>
+<main class="wrap">
+<header class="hero">
+<p class="eyebrow" data-fid="hero-eyebrow">SPRING READING CLUB · DEMO</p>
+<h1 data-fid="hero-title">读书会 · 活动报名示例</h1>
+<p class="lead" data-fid="hero-lead">这是带示例数据的读书会报名应用：已有 8 位书友报名，可以试试搜索、按场次筛选，再报名一个新名额。</p>
+</header>
+
+<section class="panel" data-page="活动场次" data-fid="sec-sessions">
+<div class="panel-head">
+<h2 data-fid="sessions-title">活动场次</h2>
+<p class="hint" data-fid="sessions-hint">三场共读，选一场最合适的。</p>
+</div>
+<div class="sessions">
+<article class="session" data-fid="session-friday">
+<h3 data-fid="session-friday-title">周五夜读 · 《小王子》</h3>
+<p class="when" data-fid="session-friday-time">周五 20:00 · 城市书房二层</p>
+</article>
+<article class="session" data-fid="session-saturday">
+<h3 data-fid="session-saturday-title">周六午后 · 《瓦尔登湖》</h3>
+<p class="when" data-fid="session-saturday-time">周六 15:00 · 湖边玻璃房</p>
+</article>
+<article class="session" data-fid="session-sunday">
+<h3 data-fid="session-sunday-title">周日清晨 · 《蛤蟆先生去看心理医生》</h3>
+<p class="when" data-fid="session-sunday-time">周日 10:00 · 街角咖啡馆</p>
+</article>
+</div>
+</section>
+
+<section class="panel" data-page="报名表单" data-fid="sec-signup">
+<div class="panel-head">
+<h2 data-fid="signup-title">报名参加</h2>
+<p class="hint" data-fid="signup-hint">一个邮箱只能报名一次。</p>
+</div>
+<div class="capacity-row">
+<strong id="capacity" data-fid="capacity-line">已报名 0 / 24 人</strong>
+<span id="capacity-note" class="capacity-note" data-fid="capacity-note" aria-live="polite"></span>
+</div>
+<div class="meter" aria-hidden="true"><div id="meter-fill" class="meter-fill"></div></div>
+<form id="signup-form" novalidate data-fid="signup-form">
+<div class="fields">
+<div class="field">
+<label for="name" data-fid="label-name">你的名字</label>
+<input id="name" name="name" type="text" maxlength="20" autocomplete="name" placeholder="如何称呼你" required data-fid="field-name">
+</div>
+<div class="field">
+<label for="email" data-fid="label-email">邮箱</label>
+<input id="email" name="email" type="email" maxlength="80" autocomplete="email" placeholder="name@example.com" required data-fid="field-email">
+</div>
+<div class="field field-wide">
+<label for="signup-session" data-fid="label-session">选择场次</label>
+<select id="signup-session" name="session" required data-fid="field-session"></select>
+</div>
+</div>
+<p id="form-error" class="error" role="alert" data-fid="form-error" hidden></p>
+<button id="submit-btn" type="submit" class="primary" data-fid="cta-signup">确认报名</button>
+</form>
+</section>
+
+<section class="panel" data-page="报名名单" data-fid="sec-list">
+<div class="panel-head">
+<h2 data-fid="list-title">报名名单</h2>
+<p class="hint" data-fid="list-hint">邮箱已做遮挡处理。</p>
+</div>
+<p id="status" class="status" role="status" aria-live="polite" data-fid="status-line" hidden></p>
+<div class="filters">
+<div class="field">
+<label for="search" data-fid="label-search">搜索名字或邮箱</label>
+<input id="search" type="search" maxlength="40" placeholder="输入关键词筛选" data-fid="field-search">
+</div>
+<div class="field">
+<label for="filter-session" data-fid="label-filter-session">按场次筛选</label>
+<select id="filter-session" data-fid="field-filter-session"><option value="all">全部场次</option></select>
+</div>
+</div>
+<ul id="list" class="list"></ul>
+<p id="list-empty" class="empty" data-fid="list-empty" hidden>还没有人报名，来做第一个吧。</p>
+</section>
+
+<footer class="foot">
+<p data-fid="foot-note">示例数据：报名名单对访问者公开，请使用示例邮箱。</p>
+</footer>
+</main>
+<script>
+(function () {
+  "use strict";
+  var signups = atoms.db.collection("signups");
+  var CAPACITY = 24;
+  var SESSIONS = ["周五夜读 · 《小王子》", "周六午后 · 《瓦尔登湖》", "周日清晨 · 《蛤蟆先生去看心理医生》"];
+  var MESSAGES = {
+    DB_UNIQUE: "这个邮箱已经报名过了，换一个邮箱试试。",
+    DB_VALIDATION: "填写有误，请检查后重试。",
+    DB_LIMIT: "本期名额已满，期待下次活动。",
+    DB_RATE_LIMITED: "操作太频繁了，请稍等片刻。",
+    DB_TIMEOUT: "请求超时，请检查网络后重试。",
+    DB_NETWORK: "网络异常，请稍后重试。"
+  };
+  var form = document.getElementById("signup-form");
+  var nameInput = document.getElementById("name");
+  var emailInput = document.getElementById("email");
+  var sessionSelect = document.getElementById("signup-session");
+  var submitBtn = document.getElementById("submit-btn");
+  var formError = document.getElementById("form-error");
+  var statusLine = document.getElementById("status");
+  var capacityLine = document.getElementById("capacity");
+  var capacityNote = document.getElementById("capacity-note");
+  var meterFill = document.getElementById("meter-fill");
+  var searchInput = document.getElementById("search");
+  var filterSession = document.getElementById("filter-session");
+  var list = document.getElementById("list");
+  var listEmpty = document.getElementById("list-empty");
+  var allSignups = [];
+  var busy = false;
+
+  function codeOf(err) { return err && typeof err.code === "string" ? err.code : ""; }
+  function messageOf(err) { return MESSAGES[codeOf(err)] || "操作失败，请稍后重试。"; }
+  function setFormError(text) { formError.textContent = text || ""; formError.hidden = !text; }
+  function setStatus(text) { statusLine.textContent = text || ""; statusLine.hidden = !text; }
+  function node(tag, className, text) {
+    var el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+  function maskEmail(email) {
+    var at = email.indexOf("@");
+    if (at < 1) return email;
+    return email.slice(0, Math.min(2, at)) + "***" + email.slice(at);
+  }
+
+  function buildOptions() {
+    sessionSelect.textContent = "";
+    SESSIONS.forEach(function (name) {
+      var opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      sessionSelect.appendChild(opt);
+    });
+    var current = filterSession.value;
+    filterSession.textContent = "";
+    var allOpt = document.createElement("option");
+    allOpt.value = "all";
+    allOpt.textContent = "全部场次";
+    filterSession.appendChild(allOpt);
+    SESSIONS.forEach(function (name) {
+      var opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      filterSession.appendChild(opt);
+    });
+    filterSession.value = current || "all";
+    if (!filterSession.value) filterSession.value = "all";
+  }
+
+  function renderCapacity(total) {
+    capacityLine.textContent = "已报名 " + total + " / " + CAPACITY + " 人";
+    var full = total >= CAPACITY;
+    capacityNote.textContent = full ? "名额已满" : "还剩 " + (CAPACITY - total) + " 个名额";
+    meterFill.style.width = Math.min(100, Math.round((total / CAPACITY) * 100)) + "%";
+  }
+
+  function renderList(rows) {
+    list.textContent = "";
+    if (rows.length === 0) {
+      listEmpty.textContent = allSignups.length === 0 ? "还没有人报名，来做第一个吧。" : "没有符合条件的报名，换个关键词试试。";
+      listEmpty.hidden = false;
+      return;
+    }
+    listEmpty.hidden = true;
+    rows.forEach(function (row) {
+      var item = node("li", "person");
+      var main = node("div", "person-main");
+      main.appendChild(node("span", "person-name", String(row.name || "")));
+      main.appendChild(node("span", "person-email", maskEmail(String(row.email || ""))));
+      main.appendChild(node("span", "person-session", String(row.session || "")));
+      item.appendChild(main);
+      list.appendChild(item);
+    });
+  }
+
+  function applyFilter() {
+    var keyword = searchInput.value.trim().toLowerCase();
+    var session = filterSession.value || "all";
+    var rows = allSignups.filter(function (row) {
+      var matchesSession = session === "all" || row.session === session;
+      if (!matchesSession) return false;
+      if (keyword === "") return true;
+      var haystack = (String(row.name || "") + " " + String(row.email || "")).toLowerCase();
+      return haystack.indexOf(keyword) !== -1;
+    });
+    renderList(rows);
+  }
+
+  async function refresh() {
+    try {
+      allSignups = await signups.list({ orderBy: ["createdAt", "desc"] });
+      renderCapacity(allSignups.length);
+      applyFilter();
+    } catch (err) {
+      setStatus(messageOf(err));
+    }
+  }
+
+  async function submitSignup(event) {
+    event.preventDefault();
+    if (busy) return;
+    var name = nameInput.value.trim();
+    var email = emailInput.value.trim().toLowerCase();
+    var session = sessionSelect.value;
+    if (name.length === 0 || name.length > 20) { setFormError("请填写 1-20 个字的名字。"); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setFormError("请填写正确的邮箱地址。"); return; }
+    if (SESSIONS.indexOf(session) === -1) { setFormError("请选择一场活动。"); return; }
+    busy = true;
+    submitBtn.disabled = true;
+    setFormError("");
+    setStatus("");
+    try {
+      var total = await signups.count();
+      if (total >= CAPACITY) { setFormError("本期名额已满，期待下次活动。"); await refresh(); return; }
+      var created = null;
+      try {
+        created = await signups.insert({ name: name, email: email, session: session });
+      } catch (err) {
+        if (codeOf(err) === "DB_UNIQUE") { setFormError("这个邮箱已经报名过了，换一个邮箱试试。"); return; }
+        if (codeOf(err) === "DB_LIMIT") { setFormError("本期名额已满，期待下次活动。"); return; }
+        throw err;
+      }
+      var after = await signups.count();
+      if (after > CAPACITY) {
+        await signups.remove(created.id);
+        setFormError("本期名额已满，期待下次活动。");
+        await refresh();
+        return;
+      }
+      form.reset();
+      setStatus("报名成功，我们活动现场见！");
+      await refresh();
+    } catch (err) {
+      setFormError(messageOf(err));
+    } finally {
+      busy = false;
+      submitBtn.disabled = false;
+    }
+  }
+
+  form.addEventListener("submit", submitSignup);
+  searchInput.addEventListener("input", applyFilter);
+  filterSession.addEventListener("change", applyFilter);
+  sessionSelect.addEventListener("change", function () { setFormError(""); });
+  (async function start() {
+    buildOptions();
+    await refresh();
+  })();
+})();
+</script>
+</body>
+</html>

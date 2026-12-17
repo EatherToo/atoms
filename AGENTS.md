@@ -19,7 +19,7 @@
 | 测试 | vitest 5（仓库根统一 `vitest run`）、`@testing-library/react` + jsdom（组件）、`fake-indexeddb`（SDK 浏览器侧测试）、`node scripts/check-architecture.mjs`（分层边界） |
 | 部署 | 全 Cloudflare：3 个 Worker（studio / publish + D1 / mcp-demo）+ 1 个 D1；无 Docker、无服务端 LLM 代理、无 Node 服务 |
 
-**选型纪律**：不引入第二套 UI 框架、状态库、路由、构建器、CSS 方案或数据库访问层；不引入第二套聊天框架或 headless 组件库；新增依赖前先确认它不与既有能力重叠（例如不再引 ORM / 查询封装 / 第二个 IndexedDB 封装）。模板 HTML 用 `?raw` import，不走构建插件。生成产物本身**零依赖**（单文件 HTML + CSS + JS），不要给产物引入框架或运行时。
+**选型纪律**：不引入第二套 UI 框架、状态库、路由、构建器、CSS 方案或数据库访问层；不引入第二套聊天框架或 headless 组件库；新增依赖前先确认它不与既有能力重叠（例如不再引 ORM / 查询封装 / 第二个 IndexedDB 封装）。模板 HTML 用 `?raw` import，不走构建插件；Studio 以相对路径 `?raw` 导入 `seeds/**/*.html` 属于数据资产导入，架构检查仅对这一模式放行。生成产物本身**零依赖**（单文件 HTML + CSS + JS），不要给产物引入框架或运行时。
 
 ## UI 组件约定
 

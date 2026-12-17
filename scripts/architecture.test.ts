@@ -49,6 +49,24 @@ it("allows downward composition and the DOM-free subpaths", () => {
   ).toBeUndefined();
 });
 
+it("allows the studio to import seed templates as raw assets", () => {
+  expect(
+    dependencyViolation(
+      "apps/studio/src/features/templates/seed.ts",
+      "../../../../../seeds/templates/market-booth.html?raw",
+    ),
+  ).toBeUndefined();
+  expect(
+    dependencyViolation(
+      "apps/studio/src/features/templates/seed.ts",
+      "../../../../../seeds/discover/secret.html?raw",
+    ),
+  ).toBeUndefined();
+  expect(
+    dependencyViolation("apps/studio/src/features/templates/seed.ts", "../../../../workers/publish/x.html?raw"),
+  ).toBeTruthy();
+});
+
 it("keeps the current tree free of architecture violations", () => {
   const result = checkArchitecture();
   expect(result.violations).toEqual([]);

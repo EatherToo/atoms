@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>轻量记账本</title>
+<meta name="description" content="轻量记账本：随手记一笔，按分类查看统计，支持金额排序与删除。">
+<style>
+:root{--primary:#3157D5;--bg:#F4F7FC;--surface:#FFFFFF;--text:#141B2D;--muted:#63708A;--radius:14px;--line:color-mix(in srgb,var(--muted) 24%,transparent);--tint:color-mix(in srgb,var(--primary) 9%,var(--bg));--ok:#1F6B3A;--danger:#A5322B}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:900px;margin:0 auto;padding:32px 20px 56px}
+.hero{padding:8px 0 22px}
+.eyebrow{margin:0 0 8px;font-size:12px;letter-spacing:.16em;font-weight:700;color:var(--primary)}
+h1{margin:0 0 12px;font-size:clamp(28px,6vw,40px);line-height:1.15;letter-spacing:-.01em}
+.lead{margin:0;max-width:46ch;color:var(--muted)}
+.panel{margin-top:18px;padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 1px 2px color-mix(in srgb,var(--text) 6%,transparent)}
+.panel-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;margin-bottom:14px}
+h2{margin:0;font-size:19px}
+.hint{margin:0;font-size:13px;color:var(--muted)}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px}
+.field{margin-bottom:14px}
+label{display:block;margin-bottom:5px;font-size:14px;font-weight:600}
+input,select{width:100%;padding:10px 12px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) - 6px)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+button{font:inherit;cursor:pointer;border-radius:calc(var(--radius) - 6px);transition:background .15s ease,border-color .15s ease}
+button:disabled{opacity:.55;cursor:not-allowed}
+.primary{width:100%;padding:12px 16px;font-weight:700;color:var(--surface);background:var(--primary);border:1px solid var(--primary)}
+.primary:hover:not(:disabled){background:color-mix(in srgb,var(--primary) 86%,var(--text))}
+.ghost{padding:8px 10px;font-size:13px;color:var(--text);background:var(--surface);border:1px solid var(--line)}
+.ghost:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 35%,var(--line))}
+.error{margin:0 0 12px;padding:10px 12px;font-size:14px;color:var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 30%,transparent);border-radius:calc(var(--radius) - 6px)}
+.status{margin:0 0 12px;padding:10px 12px;font-size:14px;color:var(--ok);background:color-mix(in srgb,var(--ok) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--ok) 28%,transparent);border-radius:calc(var(--radius) - 6px)}
+.total-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:14px}
+.total{margin:0;font-size:26px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.total-count{margin:0;font-size:13px;color:var(--muted)}
+.stats{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.stat{display:grid;grid-template-columns:7em minmax(0,1fr) auto;align-items:center;gap:10px;font-size:14px}
+.stat-name{font-weight:600;overflow-wrap:anywhere}
+.stat-track{height:10px;background:var(--tint);border-radius:99px;overflow:hidden}
+.stat-bar{height:100%;width:0;background:var(--primary);border-radius:99px}
+.stat-value{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.sort-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:12px}
+.sort-row label{margin:0;font-size:13px;font-weight:600;color:var(--muted)}
+.sort-row select{width:auto;min-width:10em;padding:7px 10px;font-size:13px}
+.entries{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.entry{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) - 4px)}
+.entry-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
+.entry-category{padding:2px 8px;font-size:12px;font-weight:700;color:var(--primary);background:var(--tint);border-radius:99px}
+.entry-note{font-weight:600;overflow-wrap:anywhere}
+.entry-amount{font-weight:700;font-variant-numeric:tabular-nums}
+.empty{margin:12px 0 0;padding:18px;text-align:center;font-size:14px;color:var(--muted);background:var(--tint);border:1px dashed var(--line);border-radius:calc(var(--radius) - 4px)}
+.foot{margin-top:28px;font-size:12px;color:var(--muted);text-align:center}
+.foot p{margin:0}
+@media (max-width:640px){.fields{grid-template-columns:1fr}}
+@media (max-width:480px){.wrap{padding:20px 14px 40px}.panel{padding:16px}.stat{grid-template-columns:5em minmax(0,1fr) auto;font-size:13px}.entry{align-items:flex-start}}
+</style>
+<script type="application/json" id="atoms-backend">{"collections":{"entries":{"unique":[],"maxRows":500}}}</script>
+</head>
+<body>
+<main class="wrap">
+<header class="hero">
+<p class="eyebrow" data-fid="hero-eyebrow">POCKET LEDGER</p>
+<h1 data-fid="hero-title">轻量记账本</h1>
+<p class="lead" data-fid="hero-lead">随手记下一笔，按分类看钱去了哪儿。支持金额排序与删除，数据只属于这份应用。</p>
+</header>
+
+<section class="panel" data-page="记一笔" data-fid="sec-add">
+<div class="panel-head">
+<h2 data-fid="add-title">记一笔</h2>
+<p class="hint" data-fid="add-hint">金额请填正数，默认按支出记录。</p>
+</div>
+<form id="entry-form" novalidate data-fid="entry-form">
+<div class="fields">
+<div class="field">
+<label for="amount" data-fid="label-amount">金额（元）</label>
+<input id="amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required data-fid="field-amount">
+</div>
+<div class="field">
+<label for="category" data-fid="label-category">分类</label>
+<select id="category" name="category" data-fid="field-category">
+<option value="餐饮">餐饮</option>
+<option value="交通">交通</option>
+<option value="购物">购物</option>
+<option value="居家">居家</option>
+<option value="娱乐">娱乐</option>
+<option value="其他">其他</option>
+</select>
+</div>
+<div class="field">
+<label for="note" data-fid="label-note">备注（可选）</label>
+<input id="note" name="note" type="text" maxlength="40" placeholder="例如：楼下面馆" data-fid="field-note">
+</div>
+</div>
+<p id="form-error" class="error" role="alert" data-fid="form-error" hidden></p>
+<button id="submit-btn" type="submit" class="primary" data-fid="cta-add">记下这一笔</button>
+</form>
+</section>
+
+<section class="panel" data-page="分类统计" data-fid="sec-stats">
+<div class="panel-head">
+<h2 data-fid="stats-title">分类统计</h2>
+<p class="hint" data-fid="stats-hint">按分类汇总，长条越长花得越多。</p>
+</div>
+<div class="total-row">
+<p id="total" class="total" data-fid="total-amount">¥0.00</p>
+<p id="total-count" class="total-count" data-fid="total-count">共 0 笔</p>
+</div>
+<ul id="stats" class="stats"></ul>
+<p id="stats-empty" class="empty" data-fid="stats-empty" hidden>还没有可统计的账目。</p>
+</section>
+
+<section class="panel" data-page="账目明细" data-fid="sec-entries">
+<div class="panel-head">
+<h2 data-fid="entries-title">账目明细</h2>
+<p class="hint" data-fid="entries-hint">删除后不可恢复，请谨慎操作。</p>
+</div>
+<p id="status" class="status" role="status" aria-live="polite" data-fid="status-line" hidden></p>
+<div class="sort-row">
+<label for="sort" data-fid="label-sort">排序</label>
+<select id="sort" data-fid="field-sort">
+<option value="latest">最新优先</option>
+<option value="high">金额从高到低</option>
+<option value="low">金额从低到高</option>
+</select>
+</div>
+<ul id="entries" class="entries"></ul>
+<p id="entries-empty" class="empty" data-fid="entries-empty" hidden>还没有记账，先记下第一笔吧。</p>
+</section>
+
+<footer class="foot">
+<p data-fid="foot-note">演示应用：账目对访问者公开，请勿记录真实敏感信息。</p>
+</footer>
+</main>
+<script>
+(function () {
+  "use strict";
+  var entries = atoms.db.collection("entries");
+  var CATEGORIES = ["餐饮", "交通", "购物", "居家", "娱乐", "其他"];
+  var SORTS = {
+    latest: ["createdAt", "desc"],
+    high: ["amount", "desc"],
+    low: ["amount", "asc"]
+  };
+  var MESSAGES = {
+    DB_VALIDATION: "金额或分类有误，请检查后重试。",
+    DB_LIMIT: "账目数量已达上限，请先清理一些记录。",
+    DB_RATE_LIMITED: "操作太频繁了，请稍等片刻。",
+    DB_TIMEOUT: "请求超时，请检查网络后重试。",
+    DB_NETWORK: "网络异常，请稍后重试。"
+  };
+  var form = document.getElementById("entry-form");
+  var amountInput = document.getElementById("amount");
+  var categorySelect = document.getElementById("category");
+  var noteInput = document.getElementById("note");
+  var submitBtn = document.getElementById("submit-btn");
+  var formError = document.getElementById("form-error");
+  var statusLine = document.getElementById("status");
+  var totalLine = document.getElementById("total");
+  var totalCount = document.getElementById("total-count");
+  var statsList = document.getElementById("stats");
+  var statsEmpty = document.getElementById("stats-empty");
+  var sortSelect = document.getElementById("sort");
+  var entriesList = document.getElementById("entries");
+  var entriesEmpty = document.getElementById("entries-empty");
+  var busy = false;
+
+  function codeOf(err) { return err && typeof err.code === "string" ? err.code : ""; }
+  function messageOf(err) { return MESSAGES[codeOf(err)] || "操作失败，请稍后重试。"; }
+  function setFormError(text) { formError.textContent = text || ""; formError.hidden = !text; }
+  function setStatus(text) { statusLine.textContent = text || ""; statusLine.hidden = !text; }
+  function node(tag, className, text) {
+    var el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+  function yuan(value) { return "¥" + Number(value).toFixed(2); }
+
+  function renderStats(rows) {
+    var totals = {};
+    var count = 0;
+    var sum = 0;
+    rows.forEach(function (row) {
+      var amount = typeof row.amount === "number" && isFinite(row.amount) ? row.amount : 0;
+      var category = String(row.category || "其他");
+      totals[category] = (totals[category] || 0) + amount;
+      sum += amount;
+      count += 1;
+    });
+    totalLine.textContent = yuan(sum);
+    totalCount.textContent = "共 " + count + " 笔";
+    statsList.textContent = "";
+    var labels = Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a]; });
+    statsEmpty.hidden = labels.length > 0;
+    if (labels.length === 0) return;
+    var max = totals[labels[0]] || 1;
+    labels.forEach(function (label) {
+      var item = node("li", "stat");
+      item.appendChild(node("span", "stat-name", label));
+      var track = node("span", "stat-track");
+      var bar = node("span", "stat-bar");
+      bar.style.width = Math.max(4, Math.round((totals[label] / max) * 100)) + "%";
+      track.appendChild(bar);
+      item.appendChild(track);
+      item.appendChild(node("span", "stat-value", yuan(totals[label])));
+      statsList.appendChild(item);
+    });
+  }
+
+  function renderEntries(rows) {
+    entriesList.textContent = "";
+    entriesEmpty.hidden = rows.length > 0;
+    if (rows.length === 0) return;
+    rows.forEach(function (row) {
+      var item = node("li", "entry");
+      var main = node("div", "entry-main");
+      main.appendChild(node("span", "entry-category", String(row.category || "其他")));
+      main.appendChild(node("span", "entry-note", String(row.note || "未备注")));
+      main.appendChild(node("span", "entry-amount", yuan(row.amount)));
+      item.appendChild(main);
+      var del = node("button", "ghost danger", "删除");
+      del.type = "button";
+      del.setAttribute("aria-label", "删除这笔记录");
+      del.addEventListener("click", function () { removeEntry(row); });
+      item.appendChild(del);
+      entriesList.appendChild(item);
+    });
+  }
+
+  async function refresh() {
+    try {
+      var all = await entries.list();
+      renderStats(all);
+      var order = SORTS[sortSelect.value] || SORTS.latest;
+      var rows = await entries.list({ orderBy: order });
+      renderEntries(rows);
+    } catch (err) {
+      setStatus(messageOf(err));
+    }
+  }
+
+  async function removeEntry(row) {
+    if (busy) return;
+    busy = true;
+    try {
+      var removed = await entries.remove(row.id);
+      setStatus(removed ? "已删除一笔记录。" : "这条记录已不存在，列表已刷新。");
+    } catch (err) {
+      setStatus(messageOf(err));
+    } finally {
+      busy = false;
+      await refresh();
+    }
+  }
+
+  async function submitEntry(event) {
+    event.preventDefault();
+    if (busy) return;
+    var amount = Math.round(Number(amountInput.value) * 100) / 100;
+    var category = categorySelect.value;
+    var note = noteInput.value.trim();
+    if (!isFinite(amount) || amount <= 0 || amount > 100000000) { setFormError("请填写大于 0 的金额。"); return; }
+    if (CATEGORIES.indexOf(category) === -1) { setFormError("请选择一个分类。"); return; }
+    if (note.length > 40) { setFormError("备注最多 40 个字。"); return; }
+    busy = true;
+    submitBtn.disabled = true;
+    setFormError("");
+    setStatus("");
+    try {
+      await entries.insert({ amount: amount, category: category, note: note });
+      form.reset();
+      setStatus("已记下一笔" + category + "支出：" + yuan(amount) + "。");
+      await refresh();
+    } catch (err) {
+      setFormError(messageOf(err));
+    } finally {
+      busy = false;
+      submitBtn.disabled = false;
+    }
+  }
+
+  form.addEventListener("submit", submitEntry);
+  sortSelect.addEventListener("change", refresh);
+  refresh();
+})();
+</script>
+</body>
+</html>

@@ -24,7 +24,19 @@ function escapesOwner(file, specifier) {
   return target !== owner && !target.startsWith(`${owner}/`);
 }
 
+// Seeds are repository data assets, not a package entry: the studio imports the
+// templates with Vite's `?raw` so they stay bundled as literal single-file HTML.
+function isSeedRawAssetImport(file, specifier) {
+  if (!file.startsWith("apps/studio/") || !specifier.startsWith(".")) return false;
+  const [pathname, query = ""] = specifier.split("?");
+  if (!pathname?.endsWith(".html")) return false;
+  if (!query.split("&").includes("raw")) return false;
+  const target = normalize(join(dirname(file), pathname)).replaceAll("\\", "/");
+  return target.startsWith("seeds/");
+}
+
 export function dependencyViolation(file, specifier) {
+  if (isSeedRawAssetImport(file, specifier)) return undefined;
   if (escapesOwner(file, specifier))
     return "Import the package public entry instead of reaching into another package by relative path";
 

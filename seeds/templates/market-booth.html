@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>周末市集摊位预约</title>
+<meta name="description" content="周末市集摊位预约：选择摊位、留下联系方式，每个摊位名额有限，先到先得。">
+<style>
+:root{--primary:#B4471F;--bg:#FFF9F2;--surface:#FFFFFF;--text:#2B1D14;--muted:#7A6658;--radius:14px;--line:color-mix(in srgb,var(--muted) 22%,transparent);--tint:color-mix(in srgb,var(--primary) 10%,var(--bg));--ok:#1F6B3A;--danger:#A5322B}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:880px;margin:0 auto;padding:32px 20px 56px}
+.hero{padding:8px 0 22px}
+.eyebrow{margin:0 0 8px;font-size:12px;letter-spacing:.16em;font-weight:700;color:var(--primary)}
+h1{margin:0 0 12px;font-size:clamp(28px,6vw,40px);line-height:1.15;letter-spacing:-.01em}
+.lead{margin:0;max-width:46ch;color:var(--muted)}
+.panel{margin-top:18px;padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 1px 2px color-mix(in srgb,var(--text) 6%,transparent)}
+.panel-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px;margin-bottom:14px}
+h2{margin:0;font-size:19px}
+.hint{margin:0;font-size:13px;color:var(--muted)}
+.slot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.slot-card{display:flex;flex-direction:column;gap:8px;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) - 4px)}
+.slot-name{font-weight:700}
+.slot-meta{font-size:13px;color:var(--muted)}
+.slot-left{font-weight:700;color:var(--primary)}
+.field{margin-bottom:14px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.field-wide{grid-column:1 / -1}
+label{display:block;margin-bottom:5px;font-size:14px;font-weight:600}
+input,select{width:100%;padding:10px 12px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) - 6px)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+button{font:inherit;cursor:pointer;border-radius:calc(var(--radius) - 6px);transition:background .15s ease,border-color .15s ease}
+button:disabled{opacity:.55;cursor:not-allowed}
+.primary{width:100%;padding:12px 16px;font-weight:700;color:var(--bg);background:var(--primary);border:1px solid var(--primary)}
+.primary:hover:not(:disabled){background:color-mix(in srgb,var(--primary) 86%,var(--text))}
+.ghost{padding:8px 10px;font-size:13px;color:var(--text);background:var(--surface);border:1px solid var(--line)}
+.ghost:hover:not(:disabled){border-color:var(--primary);color:var(--primary)}
+.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 35%,var(--line))}
+.error{margin:0 0 12px;padding:10px 12px;font-size:14px;color:var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 30%,transparent);border-radius:calc(var(--radius) - 6px)}
+.status{margin:0 0 12px;padding:10px 12px;font-size:14px;color:var(--ok);background:color-mix(in srgb,var(--ok) 8%,var(--surface));border:1px solid color-mix(in srgb,var(--ok) 28%,transparent);border-radius:calc(var(--radius) - 6px)}
+.empty{margin:12px 0 0;padding:18px;text-align:center;font-size:14px;color:var(--muted);background:var(--tint);border:1px dashed var(--line);border-radius:calc(var(--radius) - 4px)}
+.booking-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.booking{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:calc(var(--radius) - 4px)}
+.booking-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0}
+.booking-slot{font-weight:700;color:var(--primary)}
+.booking-name{font-weight:600}
+.booking-phone{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.foot{margin-top:28px;font-size:12px;color:var(--muted);text-align:center}
+.foot p{margin:0}
+@media (max-width:480px){.wrap{padding:20px 14px 40px}.panel{padding:16px}.fields{grid-template-columns:1fr}.field-wide{grid-column:auto}.slot-grid{grid-template-columns:1fr}.booking{align-items:flex-start;flex-direction:column}}
+</style>
+<script type="application/json" id="atoms-backend">{"collections":{"bookings":{"unique":[["slot","phone"]],"maxRows":500},"slots":{"unique":[],"maxRows":100}}}</script>
+</head>
+<body>
+<main class="wrap">
+<header class="hero">
+<p class="eyebrow" data-fid="hero-eyebrow">WEEKEND MARKET</p>
+<h1 data-fid="hero-title">周末市集摊位预约</h1>
+<p class="lead" data-fid="hero-lead">挑一个喜欢的摊位，留下名字和手机号。每个摊位名额有限，先到先得。</p>
+</header>
+
+<section class="panel" data-page="摊位一览" data-fid="sec-slots">
+<div class="panel-head">
+<h2 data-fid="slots-title">摊位一览</h2>
+<p class="hint" data-fid="slots-hint">剩余名额实时更新，选好再填表。</p>
+</div>
+<div id="slots" class="slot-grid" aria-live="polite"></div>
+<p id="slots-empty" class="empty" data-fid="slots-empty" hidden>正在准备摊位…</p>
+</section>
+
+<section class="panel" data-page="预约表单" data-fid="sec-book">
+<h2 data-fid="book-title">预约摊位</h2>
+<form id="book-form" novalidate data-fid="book-form">
+<div class="fields">
+<div class="field field-wide">
+<label for="slot" data-fid="label-slot">选择摊位</label>
+<select id="slot" name="slot" required data-fid="field-slot"></select>
+</div>
+<div class="field">
+<label for="name" data-fid="label-name">你的名字</label>
+<input id="name" name="name" type="text" maxlength="20" autocomplete="name" placeholder="例如：小满" required data-fid="field-name">
+</div>
+<div class="field">
+<label for="phone" data-fid="label-phone">手机号</label>
+<input id="phone" name="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="用于当天联系" required data-fid="field-phone">
+</div>
+</div>
+<p id="form-error" class="error" role="alert" data-fid="form-error" hidden></p>
+<button id="submit-btn" type="submit" class="primary" data-fid="cta-book">确认预约</button>
+</form>
+</section>
+
+<section class="panel" data-page="已预约" data-fid="sec-bookings">
+<div class="panel-head">
+<h2 data-fid="bookings-title">已预约</h2>
+<p class="hint" data-fid="bookings-hint">需要调整时，取消后重新预约即可。</p>
+</div>
+<p id="status" class="status" role="status" aria-live="polite" data-fid="status-line" hidden></p>
+<ul id="bookings" class="booking-list"></ul>
+<p id="bookings-empty" class="empty" data-fid="bookings-empty" hidden>还没有预约，先选一个摊位吧。</p>
+</section>
+
+<footer class="foot">
+<p data-fid="foot-note">演示应用：预约信息对访问者公开，请勿填写隐私内容。</p>
+</footer>
+</main>
+<script>
+(function () {
+  "use strict";
+  var bookings = atoms.db.collection("bookings");
+  var slots = atoms.db.collection("slots");
+  var SLOT_SEED = [
+    { slot: "A1", label: "A1 · 手作木器", left: 3 },
+    { slot: "A2", label: "A2 · 手冲咖啡", left: 2 },
+    { slot: "B1", label: "B1 · 干花与香氛", left: 2 },
+    { slot: "B2", label: "B2 · 手绘明信片", left: 1 }
+  ];
+  var MESSAGES = {
+    DB_UNIQUE: "这个摊位已被该手机号预约，换一个摊位或手机号试试。",
+    DB_VALIDATION: "填写有误或名额不足，请检查后重试。",
+    DB_LIMIT: "预约数量已达上限，请稍后再试。",
+    DB_RATE_LIMITED: "操作太频繁了，请稍等片刻。",
+    DB_TIMEOUT: "请求超时，请检查网络后重试。",
+    DB_NETWORK: "网络异常，请稍后重试。"
+  };
+  var form = document.getElementById("book-form");
+  var slotSelect = document.getElementById("slot");
+  var nameInput = document.getElementById("name");
+  var phoneInput = document.getElementById("phone");
+  var submitBtn = document.getElementById("submit-btn");
+  var formError = document.getElementById("form-error");
+  var statusLine = document.getElementById("status");
+  var slotsBox = document.getElementById("slots");
+  var slotsEmpty = document.getElementById("slots-empty");
+  var list = document.getElementById("bookings");
+  var listEmpty = document.getElementById("bookings-empty");
+  var currentSlots = [];
+  var busy = false;
+
+  function codeOf(err) { return err && typeof err.code === "string" ? err.code : ""; }
+  function messageOf(err) { return MESSAGES[codeOf(err)] || "操作失败，请稍后重试。"; }
+  function setFormError(text) { formError.textContent = text || ""; formError.hidden = !text; }
+  function setStatus(text) { statusLine.textContent = text || ""; statusLine.hidden = !text; }
+  function node(tag, className, text) {
+    var el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  function renderSlots(rows) {
+    var previous = slotSelect.value;
+    slotsBox.textContent = "";
+    slotSelect.textContent = "";
+    if (rows.length === 0) {
+      slotsEmpty.textContent = "暂时没有开放摊位。";
+      slotsEmpty.hidden = false;
+      slotSelect.disabled = true;
+      return;
+    }
+    slotsEmpty.hidden = true;
+    slotSelect.disabled = false;
+    rows.forEach(function (row) {
+      var left = typeof row.left === "number" ? row.left : 0;
+      var card = node("div", "slot-card");
+      card.appendChild(node("div", "slot-name", String(row.label || row.slot || "摊位")));
+      var meta = node("div", "slot-meta");
+      meta.appendChild(document.createTextNode("剩余名额 "));
+      meta.appendChild(node("span", "slot-left", String(left)));
+      meta.appendChild(document.createTextNode(" 个"));
+      card.appendChild(meta);
+      var pick = node("button", "ghost", left > 0 ? "选这个摊位" : "名额已满");
+      pick.type = "button";
+      pick.disabled = left <= 0;
+      pick.addEventListener("click", function () {
+        slotSelect.value = row.id;
+        nameInput.focus();
+      });
+      card.appendChild(pick);
+      slotsBox.appendChild(card);
+
+      var option = document.createElement("option");
+      option.value = row.id;
+      option.textContent = String(row.label || row.slot || "摊位") + "（余 " + left + "）";
+      option.disabled = left <= 0;
+      slotSelect.appendChild(option);
+    });
+    if (previous) {
+      var match = Array.prototype.find.call(slotSelect.options, function (opt) { return opt.value === previous; });
+      if (match && !match.disabled) slotSelect.value = previous;
+    }
+  }
+
+  function renderBookings(rows) {
+    list.textContent = "";
+    listEmpty.hidden = rows.length > 0;
+    if (rows.length === 0) return;
+    rows.forEach(function (row) {
+      var item = node("li", "booking");
+      var main = node("div", "booking-main");
+      main.appendChild(node("span", "booking-slot", String(row.slot || "—")));
+      main.appendChild(node("span", "booking-name", String(row.name || "")));
+      main.appendChild(node("span", "booking-phone", String(row.phone || "")));
+      item.appendChild(main);
+      var cancel = node("button", "ghost danger", "取消预约");
+      cancel.type = "button";
+      cancel.addEventListener("click", function () { cancelBooking(row); });
+      item.appendChild(cancel);
+      list.appendChild(item);
+    });
+  }
+
+  async function refresh() {
+    try {
+      var slotRows = await slots.list({ orderBy: ["slot", "asc"] });
+      currentSlots = slotRows;
+      renderSlots(slotRows);
+      var bookingRows = await bookings.list({ orderBy: ["createdAt", "desc"] });
+      renderBookings(bookingRows);
+    } catch (err) {
+      setStatus(messageOf(err));
+    }
+  }
+
+  async function ensureSlots() {
+    try {
+      var existing = await slots.count();
+      if (existing === 0) {
+        for (var i = 0; i < SLOT_SEED.length; i += 1) await slots.insert(SLOT_SEED[i]);
+      }
+    } catch (err) {
+      setStatus(messageOf(err));
+    }
+  }
+
+  async function cancelBooking(row) {
+    if (busy) return;
+    busy = true;
+    try {
+      var removed = await bookings.remove(row.id);
+      if (!removed) {
+        setStatus("这条预约已不存在。");
+        return;
+      }
+      var slotRows = await slots.list();
+      var match = slotRows.find(function (item) { return item.slot === row.slot; });
+      if (match) await slots.update(match.id, { left: atoms.db.inc(1) });
+      setStatus("已取消预约，名额已释放。");
+    } catch (err) {
+      setStatus(messageOf(err));
+    } finally {
+      busy = false;
+      await refresh();
+    }
+  }
+
+  async function submitBooking(event) {
+    event.preventDefault();
+    if (busy) return;
+    var name = nameInput.value.trim();
+    var phone = phoneInput.value.trim();
+    var slotId = slotSelect.value;
+    if (!slotId) { setFormError("请先选择一个摊位。"); return; }
+    if (name.length === 0 || name.length > 20) { setFormError("请填写 1-20 个字的名字。"); return; }
+    if (!/^[0-9+\-\s]{6,20}$/.test(phone)) { setFormError("请填写正确的手机号。"); return; }
+    var target = currentSlots.find(function (row) { return row.id === slotId; });
+    if (!target) { setFormError("摊位信息已更新，请重新选择。"); await refresh(); return; }
+    if (typeof target.left !== "number" || target.left <= 0) {
+      setFormError("这个摊位名额已满，请换一个。");
+      await refresh();
+      return;
+    }
+    busy = true;
+    submitBtn.disabled = true;
+    setFormError("");
+    setStatus("");
+    try {
+      var duplicate = await bookings.count({ slot: target.slot, phone: phone });
+      if (duplicate > 0) { setFormError("该手机号已预约过这个摊位。"); return; }
+      var updated = null;
+      try {
+        updated = await slots.update(target.id, { left: atoms.db.inc(-1, { min: 0 }) });
+      } catch (err) {
+        if (codeOf(err) === "DB_VALIDATION") { setFormError("这个摊位名额已满，请换一个。"); await refresh(); return; }
+        throw err;
+      }
+      if (!updated) { setFormError("摊位不存在，请刷新后重试。"); await refresh(); return; }
+      try {
+        await bookings.insert({ slot: target.slot, name: name, phone: phone });
+      } catch (err) {
+        try { await slots.update(target.id, { left: atoms.db.inc(1) }); } catch (restoreErr) {}
+        if (codeOf(err) === "DB_UNIQUE") { setFormError("该手机号已预约过这个摊位。"); await refresh(); return; }
+        throw err;
+      }
+      form.reset();
+      setStatus("预约成功，已为你保留「" + String(target.label || target.slot) + "」。");
+      await refresh();
+    } catch (err) {
+      setFormError(messageOf(err));
+    } finally {
+      busy = false;
+      submitBtn.disabled = false;
+    }
+  }
+
+  form.addEventListener("submit", submitBooking);
+  slotSelect.addEventListener("change", function () { setFormError(""); });
+  (async function start() {
+    await ensureSlots();
+    await refresh();
+  })();
+})();
+</script>
+</body>
+</html>
