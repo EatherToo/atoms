@@ -1,107 +1,169 @@
-# Atoms
+# Atoms · 说明文档
 
-Atoms 是一个在浏览器里运行的 AI 应用生成工作台：用一句话生成单文件网页应用，在 Preview 里点选元素直接修改，一键发布到公开链接，并自动获得托管的 D1 数据后端。
+Atoms 是一个在浏览器里运行的 AI 应用生成工作台：用一句话生成一个单文件网页应用，在预览里点选元素直接改，一键发布成公开链接；发布后的应用自动带一个托管的数据库后端，多人打开看到同一份数据。
 
-> 实现基线：`docs/技术方案/`（00–13，含 P0 修订 R1–R7）。`docs/技术方案.md` 是 v1.1 历史参考。
+- 工作台：https://atoms-studio.eathertoo.workers.dev
+- 发布与数据后端：https://atoms-publish.eathertoo.workers.dev
+- 示例应用：/s/market-demo、/s/reading-club、/s/ledger-demo
 
-## 能力
+模型需要使用者自己填 API 地址和 Key（只存在本机浏览器）；模板和示例应用不需要。
 
-- **纯前端 Agent**：`@atoms/agent-loop` 在浏览器内运行；用户自填 API URL / Key / Model，浏览器直连 OpenAI 兼容、Responses 或 Anthropic 端点（无服务端模型代理）。
-- **单文件产物**：内联 HTML/CSS/JS，≤ 48KB；模型修改优先 `<atoms-patch>` 定点替换，整文件重写兜底；自动修复重试 1 次。
-- **Preview 沙箱**：`iframe sandbox`（不含 `allow-same-origin`）+ CSP `connect-src 'none'`；桥脚本提供 `window.atoms.db`、Design 事件与 Console 捕获。
-- **Design 点选即改**：L1 确定性补丁（文案 / 样式 / token，0 token）+ L2 定向 AI patch；`⌘Z` 撤销、300ms 合并版本。
-- **atoms.db 三端一致**：预览 IndexedDB / 发布 D1 / 导出 localStorage 共用同一套 engine 语义（校验、查询、唯一、`$inc`）。
-- **发布与更新**：`/s/:slug` 公开页、ETag / 304、CSP、`max-age=60, must-revalidate`；`Publish` → `Update` 语义；Update 不动线上数据（除非显式 reset）。
-- **鉴权**：`X-Atoms-Publish-Key`（发布许可）+ `X-Atoms-Owner-Token`（首次 PUT 返回的 ownerToken）；seed 用 `X-Seed-Token`。
-- **Connectors**：模型连接器 + 浏览器直连 Streamable HTTP MCP（`atoms-mcp-demo` 提供 3 个只读工具）。
-- **4 个模板 + 3 个 Discover 种子**：0 token 创建项目。
+## 模型服务配置
 
-## 快速开始
+先在 **Connectors → 模型服务** 里选择协议，并填写 Base URL、API Key 和模型名称；API Key 只保存在当前浏览器。
 
-要求 Node ≥ 22、pnpm 10.26.0。为避免 wrangler 最新版要求 Node ≥ 22.19，仓库固定 `wrangler@4.172.1`（可在 Node 22.16 运行；如需升级 wrangler 请同步升级 Node）。
+![模型服务配置：协议、Base URL、API Key、模型](docs/images/model-service.webp)
 
-```sh
-pnpm install
-pnpm dev          # studio :5173 / publish :8787 / mcp-demo :8788
-```
+---
 
-本地发布服务需要 `.dev.vars`（不入库，参考 `workers/publish/.dev.vars.example`）：
+## 1. 实现思路与关键取舍
 
-```sh
-cd workers/publish
-npx wrangler d1 migrations apply atoms-db --local
-cp .dev.vars.example .dev.vars   # 填 PUBLISH_KEY / ADMIN_TOKEN / STUDIO_ORIGIN
-```
+思路只有三条：
 
-浏览器打开 `http://localhost:5173` → Connectors 填模型 → Home 描述想法 → 生成 → Preview 点选编辑 → Publish。
-本地 `STUDIO_ORIGIN` 需要与浏览器打开的 Origin 一致（默认 `http://localhost:5173`）。
-
-### 验证
-
-```sh
-pnpm check:architecture
-pnpm check        # 架构 → 构建 → 类型 → 全量测试
-pnpm test         # 仅测试
-pnpm exec playwright install chromium   # 首次安装 E2E 浏览器
-pnpm test:e2e     # Playwright E2E：模型自动获取 + 生成主链路
-node scripts/deploy.mjs --dry-run
-```
-
-`pnpm check` 当前的模块测试：design-patch / app-runtime / agent / bridge / connectors / publish Worker / mcp-demo / templates lint / UI 交互。
-
-## 部署（Cloudflare）
-
-```sh
-cd workers/publish && npx wrangler d1 create atoms-db     # 把返回的 database_id 填入 wrangler.jsonc
-npx wrangler secret put PUBLISH_KEY
-npx wrangler secret put ADMIN_TOKEN
-# 设置 STUDIO_ORIGIN，然后：
-pnpm deploy
-VITE_PUBLISH_URL=https://atoms-publish.<sub>.workers.dev VITE_MCP_DEMO_URL=https://atoms-mcp-demo.<sub>.workers.dev/mcp pnpm --filter @atoms/studio build
-# 或按 docs/技术方案/02 §7 的顺序执行
-PUBLISH_URL=https://atoms-publish.<sub>.workers.dev ADMIN_TOKEN=... pnpm seed
-```
-
-- 3 个 Worker：`atoms-studio`（静态 SPA）、`atoms-publish`（Hono + D1 + Rate Limiting binding）、`atoms-mcp-demo`（无状态 JSON-RPC）。
-- 需要 D1 与 secrets；`wrangler.jsonc` 的 `database_id` 是账号资源标识，可以提交。
-- Studio 构建期变量：`VITE_PUBLISH_URL`、`VITE_MCP_DEMO_URL`（本地默认 `http://localhost:8787` / `http://localhost:8788/mcp`）。
-
-## 安全与真实边界（请诚实阅读）
-
-- **API Key 只在本机 IndexedDB（`settings.model`）**；不会进入 messages / versions / appData / 发布 HTML / 导出文件 / 项目导出 JSON / 日志。
-- **发布页与数据 API 公开可读可写、无登录鉴权**（设计前提）。只有集合白名单、字段/体积/条数上限、唯一约束、原子条件 `$inc` 与限流；**不要存放敏感数据**。`PUBLISH_KEY` 只阻止路人滥用发布能力，`ownerToken` 只证明对某个 slug 的所有权，不是用户账号体系。
-- 预览沙箱无 `allow-same-origin`，预览代码无法读 Studio 的 IndexedDB / Key / DOM；但 Studio 页面本身不设 CSP（需连接任意用户 LLM 端点）。
-- 导出 HTML 的 `atoms.db` 存在浏览器 `localStorage`；跨设备共享必须用 Publish 链接。
-- 所有限额：HTML ≤ 48KB（发布打包后 ≤ 64KB）、单条记录 ≤ 4KB、每集合默认 500 条、集合数 ≤ 8、字段数 ≤ 32、嵌套深度 ≤ 3、where ≤ 5 键、请求体 ≤ 16KB、初始数据 ≤ 300KB。
-- D1 免费额度：每天 5M 行读 / 100K 行写；`where` 下推与 `COUNT(*)` 已实现，业务字段排序不下推 SQL（内存 `applyQuery` 对拍一致）。公开写接口仍可能被刷；限流优先用 Rate Limiting binding，缺失时降级 Cache API 固定窗口（测试环境最后降级内存计数）。
-- 时间统一 ISO 8601；云端时间由服务端生成。
-
-## 已知限制（按基线搁置，不做「顺手修」）
-
-- L1 样式用 `!important`，会覆盖 `:hover` 等交互态（R9）；每次 L1 变更重挂 srcdoc，会丢表单输入/滚动位置（R8）。
-- 生成 48KB 应用可能数分钟，无进度字节提示（R11）；无 prompt caching（R12）。
-- 业务字段排序用 `localeCompare`，跨环境可能不同；混合类型无全序（R13）；云端业务排序走内存路径规避。
-- 本地原子性只在同一浏览器 profile 内（R14）；没有跨设备本地事务。
-- 发布前检查的静态扫描是正则，可能误报（R15），且为硬阻断。
-- Update 无存量 unique 冲突预检（R16）；自动补的 `el-<hash4>` fid 跨版本会漂移（R17）。
-- 无结构化日志/用量监控（R18）；无 OpenAI 官方端点（需支持 CORS 的端点）、无代理层（R10）。
-- 语音输入、参考图、Stripe/GitHub/Supabase 真实集成仅为占位/P1。
-
-## Roadmap
-
-多文件工程与构建沙箱、Edge Functions、登录与权限、文件存储、实时订阅、自定义域名、GitHub 同步、支付集成等（详见 `docs/技术方案/00-方案评审.md` §4）。
-
-## 仓库结构
+1. **生成放在浏览器里**：Agent 和模型调用都在前端，服务器不碰用户的 Key。
+2. **产物只有一个 HTML 文件**：生成、校验、预览、发布、导出都是对同一份文本的操作，链路最短。
+3. **后端只做"托管数据库"**：生成的应用只用 `atoms.db` 读写数据，存储由运行环境决定——预览时存在本地，发布后存在 Cloudflare D1，导出成离线文件时存在浏览器本地。同一份代码三处都能跑。
 
 ```
-apps/studio/        React 工作台（routes / features / agent / bridge / store / lib）
-packages/agent-loop vendored 通用 Agent SDK（不写产品逻辑）
-packages/app-runtime atoms.db engine + 三端 shim + compose*Html + protocol
-packages/design-patch parse5 + css-tree 纯函数（fid / L1 / patch / 校验 / meta）
-packages/connector-spec Connector 契约
-workers/publish     Hono + D1 发布与云数据后端
-workers/mcp-demo    演示 MCP Server
-seeds/              4 模板 + 3 Discover 种子
-scripts/            deploy / seed / 架构检查
-docs/技术方案/       模块规格 00–13
+浏览器 Studio ──直连──> 你的模型端点
+     │  └─> 预览 iframe（隔离沙箱）
+     └─PUT 发布──> atoms-publish + D1 ──> /s/:slug 公开页 ──同源读写──> 回到 D1
 ```
+
+关键取舍：
+
+- **模型用用户自己的 Key，不用 Workers AI、不做服务端代理。** 好处是零服务端成本、没有密钥托管；代价是受浏览器跨域限制，OpenAI 官方端点用不了。
+- **Agent 纯前端跑。** 省掉部署和调试成本；代价是关掉页面会中断一次生成。
+- **产物不工程化**（单文件，≤ 48KB，不生成后端代码）。换来 8 小时内能做稳；代价是做不了多文件和自定义服务端逻辑。
+- **后端能力限定为数据库**：能查询、计数、唯一约束、原子增减（名额不超卖）、跨设备共享；不做登录、文件上传、实时推送、自定义接口。
+- **预览沙箱与宿主隔离**（不共享源 + 禁止联网），发布页只允许访问自己的数据接口。代价是沙箱里不能用 localStorage，所以统一走 `atoms.db`。
+- **改代码优先用局部补丁**，整文件重写只作兜底。原因：整页重写一次要十几 K token、几分钟，还容易把元素标记改乱。
+- **点选即改分两层**：改文案、颜色、圆角这类微调直接改代码，不花模型的钱；要改结构才让模型动手，并且校验只动了目标元素。
+- **发布要有凭据**：发布许可码 + 所有权令牌（可导出备份）。早期方案任何人拿到接口就能托管页面、覆盖别人的应用。
+- **限流不用数据库计数**，改用 Cloudflare 自带的限流。原因是免费额度每天只有 10 万次写，用数据库记限流会把它用光。
+- **三端行为一致靠同一份代码保证**（纯函数共用 + 对拍测试），而不是靠约定。
+
+---
+
+## 2. 当前完成程度
+
+### 做了什么
+
+- **模型接入**：支持 OpenAI 兼容、Responses、Anthropic 三种协议，可以测试连接、自动拉取模型列表；能看到模型的思考过程和工具调用；可以停止、排队。
+- **生成与校验**：自动提取代码、校验大小和结构，失败自动重试一次；自动补齐必要的标记；生成后自动给项目起名。
+- **预览**：隔离沙箱运行，工具条有桌面/手机切换、区块跳转、刷新、新窗口、Console（可一键让 Agent 修错）。
+- **点选即改**：点任意元素弹出面板，改文案、样式或让 AI 改；支持撤销。
+- **数据后端**：预览、发布、导出三处行为一致；线上支持查询、计数、唯一约束、原子增减、限流和配额。
+- **发布**：可自定义网址、发布前检查、复制预览数据到线上、Update 只换页面不动数据、取消发布、导出/导入项目备份。
+- **Connectors**：模型服务、MCP 服务（工具会挂给 Agent 使用），支付/GitHub/Supabase 是"规划中"占位。
+- **界面**：首页、项目工作区（聊天 / 预览 / 代码）、项目列表、4 个模板、3 个示例应用。
+- **部署**：3 个 Cloudflare Worker + 1 个 D1，一条命令部署，已上线。
+
+### 额外做的（方案之外）
+
+- 预览里的应用可以调用一次模型（由宿主代调，Key 不进沙箱）；发布后的应用没有这个能力。
+- 发布许可码可以从链接自动识别保存。
+- 会拒绝生成试图伪造内部接口的应用。
+- 聊天支持粘贴图片。
+
+### 没做
+
+- 账号登录、项目云同步、多人协作、自定义域名。
+- 多文件工程、在线编辑代码、GitHub 同步。
+- 文件上传、实时推送、自定义后端接口、定时任务、支付、语音输入。
+
+### 已知的不足
+
+- 改样式后预览会重新加载，表单里填的内容会丢。
+- 直接改样式会盖掉按钮的悬停效果。
+- 生成大页面要等几分钟，界面没有进度提示。
+- 没有做提示词缓存，成本偏高。
+- 发布前的合规检查是正则匹配，可能误报并挡住正常发布。
+- 更新时如果新加的唯一约束和已有数据冲突，不会提前提醒。
+- 没有监控，数据库额度用完时已发布应用会直接报错。
+
+### 验证情况
+
+- 单元测试 841 个，840 个通过。唯一失败的是 Agent SDK 里一个需要启动子进程的用例，在我的运行环境里被禁止，与产品本身无关。
+- 端到端测试（自动获取模型 → 生成 → 预览）最近一次通过。
+- 线上三个服务实测都能访问，示例应用和数据接口正常。
+
+### 需要知道的边界
+
+- 用户的 API Key 只存在本机浏览器，不会进入生成内容、导出文件或服务器。
+- 发布页和它的数据接口没有登录，任何拿到链接的人都能读写，所以不要放敏感数据。
+- 发布许可码只防路人乱发布，所有权令牌只证明"这个应用是你的"，都不等于账号体系。
+
+---
+
+## 3. 继续投入会做什么
+
+排序标准不是"把功能清单补齐"，而是"能不能把更有想法、更有工程含量的东西做出来"。
+
+### 3.1 生成应用的代码工程化（第一优先）
+
+现在产物是一个 HTML 文件，只适合做原型。要让它变成能长期维护的工程：
+
+- **多文件工程**：先拆成 `index.html / styles.css / app.js`，再进一步到 Vite + TypeScript 项目（有模块、有类型、有依赖白名单）。
+- **真正的代码视图**：文件树、可编辑、按版本 diff、逐文件撤销；点选即改从"改一个元素"升级为"定位到某个文件某一行"。
+- **修改协议升级**：局部补丁从"替换一段 HTML"升级为"按文件、按符号打补丁"，用语法树定位（HTML 用 parse5，JS/TS 用 ts-morph），彻底告别整文件重写。
+- **生成后自动检查**：产物在沙箱里先过格式化、类型检查和 lint，不过就让 Agent 自己修——把"看着对"变成"验证过对"。
+- **自动生成并运行测试**：给生成的应用写几条冒烟测试（能点、能提交、数据能存），在沙箱里跑，失败就把日志交给 Agent 修。
+- **真实构建与预览**：每次生成走一次构建，预览跑构建产物，构建日志可见，出错能定位到文件。
+- **GitHub 同步**：一键导出成仓库并提交，后续修改走 commit / PR。
+
+这一步是把"生成一个页面"变成"生成一个能演进的代码库"，也是最能体现工程能力的部分。
+
+### 3.2 Agent 运行的云端化（第二优先）
+
+现在 Agent 在浏览器里跑：页面关掉任务就断，受跨域限制没法连官方端点，长任务占着用户的电脑。工程化之后任务会更长更重，更需要把它挪到云端：
+
+- **任务在云端执行，页面只负责看**：生成、修改、构建、测试都在云端跑，用户可以关页面、换设备、后台排队，回来接着看进度。
+- **队列与调度**：多任务排队、并发、重试、超时都在服务端统一处理；单个任务失败不影响其他任务。
+- **解除浏览器的限制**：模型调用走服务端，OpenAI 官方端点也能用；用户 Key 可加密托管在云端，也可继续用"自带 Key、浏览器直连"的模式，两种并存。
+- **服务端工具**：Agent 直接在隔离环境里读写文件、跑构建、跑测试和类型检查，结果以步骤流的形式回到聊天，不用再把产物搬回浏览器。
+- **与容器化共用同一套环境**：生成应用的构建、运行和 Agent 的工具执行都在同样的隔离容器里，安全策略、限额和审计一致。
+- **状态实时同步**：会话、步骤、版本增量通过 WebSocket / SSE 同步到浏览器，断线可重连，多设备可接续。
+- **成本可控**：按任务计量、限流和预算上限；平台侧可以统一做提示词缓存、多模型路由和失败降级。
+- **前提**：需要会话身份（哪怕是匿名会话）、密钥加密与审计、以及云端执行环境的隔离策略。
+
+这一步是工程化和容器化的底座：没有它，长任务和重型构建始终受限于一个浏览器标签页。
+
+### 3.3 后端容器化（第三优先）
+
+托管数据库能覆盖表单、预约、投票这类场景，但做不了真正的业务逻辑。要让生成的应用能跑自己的服务端代码，关键是给每个应用一个隔离的运行容器：
+
+- **每个应用一个独立运行时**：用 Cloudflare Containers 或 Workers for Platforms 给每个应用分配独立的容器 / isolate，应用之间不共享进程、内存和密钥。
+- **状态与实时**：每个应用一个 Durable Object 负责内存状态和 WebSocket；数据从"一张通用表"升级为每个应用自己的表结构和迁移。
+- **来源隔离**：每个应用一个独立子域，Cookie、本地存储、缓存天然隔离，解决现在所有已发布应用共用一个来源的问题。
+- **密钥与配额**：每个应用的密钥单独存放；CPU、内存、执行时间、请求数都有上限，一个应用出问题不会拖垮全部。
+- **发布流水线**：构建 → 部署到预览环境 → 验证 → 切到线上，支持回滚，保留日志和指标。
+- **接口形态不变**：生成代码仍然只调用一套 SDK，底层从"托管数据库"换成"托管容器"，已有应用不用改。
+
+这一步做完，Atoms 才能生成"有后端的产品"，而不只是"带数据库的页面"。
+
+### 3.4 可扩展的 Connector 与插件（第四优先）
+
+现在只有模型和 MCP 两种连接器，而且只给 Agent 用。下一步是把它做成平台：
+
+- **统一的插件契约**：一份清单声明配置项、密钥、能力、副作用级别（只读 / 写入 / 外部 / 金额）和授权方式；新增一个连接器只需要写清单和适配器。
+- **授权与审计**：应用第一次调用要用户同意（一次 / 始终 / 每次），涉及金额必须每次确认；所有调用留记录，可限额、可重放。
+- **插件既给 Agent 用，也给生成的应用用**：Agent 用它查资料，应用用它收付款、发邮件、读文档。
+- **远程 MCP 与 OAuth**：支持需要登录的第三方 MCP，而不只是自建的演示服务。
+- **插件市场**：第三方可以发布插件，平台负责审核、签名、版本和计费。
+- **先落地几个真实连接器**：支付（Stripe）、文档（Notion）、后端即服务（Supabase）、代码（GitHub）。
+
+这一步让"能力像插件一样插拔"成为长期护城河，而不是两个写死的集成。
+
+### 3.5 为了省钱和省时间暂时没做的
+
+这些都值得做，但不影响"能不能把一个应用做出来"，所以排在最后：
+
+- 提示词缓存（省模型费用）、生成进度与预计剩余时间（省等待）。
+- 改样式时不重新加载预览（省操作）。
+- 发布前合规检查的误报、更新时的唯一约束冲突预检。
+- 监控和数据库额度告警。
+- 排序规则在预览和线上完全统一。
+- "已验证可直接连接"的模型端点清单和可选代理。
+- 账号登录与权限：真正给多人用的应用需要它，但要做一整套身份和规则体系，属于另一条产品线。
+- 文件上传、实时推送、语音输入、独立的参考图管理。
