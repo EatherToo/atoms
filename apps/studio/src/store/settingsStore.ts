@@ -55,7 +55,6 @@ export async function ensureWorkspace(): Promise<WorkspaceSetting> {
 export const DEFAULT_UI_SETTINGS: UiSetting = {
   sidebarCollapsed: false,
   chatWidth: 360,
-  deviceMode: "desktop",
   connectorsDismissed: false,
 };
 

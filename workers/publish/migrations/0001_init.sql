@@ -1,4 +1,4 @@
--- atoms-publish 初始 schema（docs/技术方案/09-发布服务与云数据后端.md §3）
+-- 旧 HTML 链路的历史 schema（对应路由与代码已移除；保留迁移文件供已有 D1 使用）
 -- 迁移纪律：只增不改；每次 schema 变更新增 000N_*.sql。
 
 CREATE TABLE releases (

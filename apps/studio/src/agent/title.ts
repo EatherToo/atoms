@@ -3,7 +3,6 @@ import type { ModelSetting } from "../store/types";
 import { getProject, renameProject } from "../store/projectStore";
 import { listMessages } from "../store/messageStore";
 import { readModelConfig } from "../store/settingsStore";
-import { getDraftVersion } from "../store/versionStore";
 import { UNTITLED_PROJECT_NAME, titleFromPrompt } from "../lib/format";
 import { buildProvider } from "./provider";
 
@@ -39,22 +38,6 @@ export function cleanGeneratedTitle(raw: string): string | undefined {
     .trim();
   if (!cleaned) return undefined;
   return cleaned.slice(0, 24).trim() || undefined;
-}
-
-export function pageTitleFromHtml(html: string): string {
-  const decode = (value: string) =>
-    value
-      .replace(/<[^>]+>/g, " ")
-      .replace(/&nbsp;|&#160;/gi, " ")
-      .replace(/&amp;/gi, "&")
-      .replace(/&lt;/gi, "<")
-      .replace(/&gt;/gi, ">")
-      .replace(/\s+/g, " ")
-      .trim();
-  const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  if (title?.[1]) return decode(title[1]).slice(0, 160);
-  const heading = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
-  return heading?.[1] ? decode(heading[1]).slice(0, 160) : "";
 }
 
 /**
@@ -127,11 +110,9 @@ export async function autoNameProject(
     if (project.name !== UNTITLED_PROJECT_NAME && project.name !== legacyName) return undefined;
     const config = await readModelConfig();
     if (!config) return undefined;
-    const draft = await getDraftVersion(projectId);
     const name = await generateProjectName({
       config,
       prompt: firstPrompt,
-      pageTitle: draft ? pageTitleFromHtml(draft.html) : "",
       ...(options.adapter ? { adapter: options.adapter } : {}),
     });
     if (!name) return undefined;

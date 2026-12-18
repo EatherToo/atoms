@@ -1,17 +1,15 @@
 import type { Env } from "../types.js";
 
-export type RateKind = "publish" | "app-write" | "app-read";
+export type RateKind = "publish";
 
 interface RateConfig {
-  binding: "RL_PUBLISH" | "RL_APP_WRITE" | "RL_APP_READ";
+  binding: "RL_PUBLISH";
   limit: number;
   periodSeconds: number;
 }
 
 export const RATE_LIMITS: Record<RateKind, RateConfig> = {
   publish: { binding: "RL_PUBLISH", limit: 30, periodSeconds: 60 },
-  "app-write": { binding: "RL_APP_WRITE", limit: 60, periodSeconds: 60 },
-  "app-read": { binding: "RL_APP_READ", limit: 240, periodSeconds: 60 },
 };
 
 export interface RateCache {

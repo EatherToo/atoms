@@ -9,16 +9,15 @@ beforeEach(async () => {
   await db.open();
 });
 
-describe("AtomsDB schema v1", () => {
-  it("declares every table from 03 §2", () => {
+describe("AtomsDB schema", () => {
+  it("declares only the project-chain tables", () => {
     expect(db.tables.map((table) => table.name).sort()).toEqual([
-      "appData",
-      "images",
+      "fileBlobs",
       "messages",
+      "projectSnapshots",
       "projects",
       "settings",
       "usage",
-      "versions",
     ]);
   });
 
@@ -33,14 +32,12 @@ describe("AtomsDB schema v1", () => {
     expect(indexes).toContain("[projectId+createdAt]");
   });
 
-  it("gives versions a unique [projectId+n] compound index", () => {
-    const compound = db.versions.schema.indexes.find((index) => index.name === "[projectId+n]");
-    expect(compound?.unique).toBe(true);
+  it("gives snapshots a [projectId+revision] compound primary key", () => {
+    expect(db.projectSnapshots.schema.primKey.name).toBe("[projectId+revision]");
   });
 
-  it("uses [projectId+collection+id] as the appData primary key", () => {
-    expect(db.appData.schema.primKey.name).toBe("[projectId+collection+id]");
-    expect(db.appData.schema.indexes.map((index) => index.name)).toContain("[projectId+collection]");
+  it("deduplicates blobs by [projectId+hash]", () => {
+    expect(db.fileBlobs.schema.primKey.name).toBe("[projectId+hash]");
   });
 
   it("uses [day+kind] as the usage primary key", () => {

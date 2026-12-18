@@ -12,25 +12,19 @@ export interface Toast {
   onAction?: () => void;
 }
 
-/** 只管内存 / UI 态；持久层的唯一真源是 Dexie（03 §3）。 */
+/** 只管内存 / UI 态；持久层的唯一真源是 Dexie。 */
 interface UiState {
   currentProjectId: string | null;
   buildState: BuildState;
   lastOutcome: BuildOutcome | null;
-  designMode: boolean;
-  selectedFid: string | null;
   rightTab: "preview" | "code";
-  deviceMode: "desktop" | "mobile";
   activeModal: ModalKind | null;
   toasts: Toast[];
 
   setCurrentProject(projectId: string | null): void;
   startBuild(): boolean;
   finishBuild(outcome: BuildOutcome): void;
-  setDesignMode(on: boolean): void;
-  selectFid(fid: string | null): void;
   setRightTab(tab: "preview" | "code"): void;
-  setDeviceMode(mode: "desktop" | "mobile"): void;
   openModal(modal: ModalKind): void;
   closeModal(): void;
   pushToast(toast: Omit<Toast, "id">): void;
@@ -42,10 +36,7 @@ const initial = {
   currentProjectId: null,
   buildState: "idle" as BuildState,
   lastOutcome: null,
-  designMode: false,
-  selectedFid: null,
   rightTab: "preview" as const,
-  deviceMode: "desktop" as const,
   activeModal: null,
   toasts: [] as Toast[],
 };
@@ -64,13 +55,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   finishBuild: (outcome) => set({ buildState: "idle", lastOutcome: outcome }),
 
-  setDesignMode: (on) => set({ designMode: on, selectedFid: on ? get().selectedFid : null }),
-
-  selectFid: (fid) => set({ selectedFid: fid }),
-
   setRightTab: (tab) => set({ rightTab: tab }),
-
-  setDeviceMode: (mode) => set({ deviceMode: mode }),
 
   openModal: (modal) => set({ activeModal: modal }),
 

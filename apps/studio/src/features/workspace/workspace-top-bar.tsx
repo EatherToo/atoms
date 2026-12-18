@@ -1,17 +1,14 @@
 import { useNavigate } from "react-router";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ChevronDown, House, PanelLeftClose, PanelLeftOpen, Share2 } from "lucide-react";
-import { composeExportHtml } from "@atoms/app-runtime";
 import type { Project } from "../../store/types";
 import { deleteProject, duplicateProject, publishButtonState, renameProject } from "../../store/projectStore";
-import { exportProject } from "../../store/exportImport";
-import { getDraftVersion } from "../../store/versionStore";
 import { useUiStore } from "../../store/uiStore";
-import { copyText, downloadText } from "../../lib/download";
+import { copyText } from "../../lib/download";
 import { relativeTime } from "../../lib/format";
-import { publishedUrl } from "../../lib/env";
-import { projectExportFileName } from "../projects/project-io";
 import { VersionMenu } from "./version-menu";
+import type { ProjectSnapshot } from "../../store/project-snapshot";
+import { downloadProjectZip } from "../code/project-source";
 
 function itemClass() {
   return "cursor-pointer rounded-button px-3 py-1.5 text-[12.5px] text-ink-2 outline-none data-[highlighted]:bg-line-soft";
@@ -20,39 +17,25 @@ function itemClass() {
 export function WorkspaceTopBar({
   project,
   projectId,
+  snapshot,
   chatCollapsed,
   onToggleChat,
 }: {
   project: Project;
   projectId: string;
+  snapshot?: ProjectSnapshot | undefined;
   chatCollapsed: boolean;
   onToggleChat: () => void;
 }) {
   const navigate = useNavigate();
   const running = useUiStore((state) => state.buildState === "running");
 
-  const exportHtml = async () => {
-    const draft = await getDraftVersion(projectId);
-    if (!draft) {
-      useUiStore.getState().pushToast({ message: "还没有可导出的版本" });
-      return;
-    }
-    const exported = composeExportHtml(draft.html, `p-${projectId}`);
-    downloadText(`${project.name.replace(/[\\/:*?"<>|]+/g, "_").trim() || "app"}.html`, exported, "text/html;charset=utf-8");
-    useUiStore.getState().pushToast({ message: "已导出离线 HTML；数据只保存在本机浏览器" });
-  };
-
-  const exportJson = async () => {
-    const data = await exportProject(projectId);
-    downloadText(projectExportFileName(project.name), JSON.stringify(data, null, 2), "application/json;charset=utf-8");
-  };
-
   const share = async () => {
-    if (!project.publishedSlug) {
+    if (!project.hostedRelease?.url) {
       useUiStore.getState().openModal("publish");
       return;
     }
-    const ok = await copyText(publishedUrl(project.publishedSlug));
+    const ok = await copyText(project.hostedRelease.url);
     useUiStore.getState().pushToast({ message: ok ? "已复制线上链接" : "复制失败，请手动复制" });
   };
 
@@ -119,11 +102,9 @@ export function WorkspaceTopBar({
                 复制项目
               </DropdownMenu.Item>
               <DropdownMenu.Separator className="my-1 h-px bg-line-soft" />
-              <DropdownMenu.Item className={itemClass()} onSelect={() => void exportHtml()}>
-                导出 HTML
-              </DropdownMenu.Item>
-              <DropdownMenu.Item className={itemClass()} onSelect={() => void exportJson()}>
-                导出项目 JSON
+              <DropdownMenu.Item className={itemClass()} disabled={!snapshot}
+                onSelect={() => snapshot && downloadProjectZip(project.name, snapshot)}>
+                导出工程 ZIP
               </DropdownMenu.Item>
               <DropdownMenu.Separator className="my-1 h-px bg-line-soft" />
               <DropdownMenu.Item

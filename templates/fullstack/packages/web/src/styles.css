@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@import "@app/ui/tokens.css";
+
+button { cursor: pointer; border-radius: .75rem; padding: .55rem .8rem; }
+button:disabled { cursor: wait; opacity: .6; }
+button:hover { background: #17342c0d; }
+button[aria-pressed=true] { background: #d9eadf; }
+button.primary { background: var(--accent); color: white; }
+button.primary:hover { background: #0e4338; }
+button:focus-visible, input:focus-visible { outline: 3px solid #64b99a; outline-offset: 2px; }

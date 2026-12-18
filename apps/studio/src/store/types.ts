@@ -1,22 +1,52 @@
-// 全部本地实体类型（03 §2）。VersionMeta / Step 的形状分别来自 05 §6 与 04 §5.3。
-
 export interface Project {
   id: string;
   name: string;
   accent: string;
   createdAt: string;
   updatedAt: string;
-  /** 当前草稿版本号；0 = 尚无可运行版本 */
-  draftVersion: number;
+  /** 当前工程快照号；0/undefined = 尚未生成 */
+  sourceRevision?: number;
+  sourceTemplate?: ProjectTemplate;
+  clarification?: Clarification;
   publishedSlug?: string;
+  /** 最近发布对应的 sourceRevision */
   publishedVersion?: number;
   publishedAt?: string;
-  /** R1：首次发布成功后由服务端返回，唯一所有权凭据 */
   ownerToken?: string;
-  templateId?: string;
 }
 
 export type MessageRole = "user" | "assistant";
+
+export type ProjectTemplate = "frontend" | "fullstack";
+
+export interface Clarification {
+  invocationId: string;
+  questions: { id: string; question: string; options: { label: string }[] }[];
+}
+
+export interface SourceMetadata {
+  projectId: string;
+  template: ProjectTemplate;
+  templateVersion: string;
+  revision: number;
+  parentRevision: number;
+  sourceHash: string;
+  sourceSize: number;
+  bytes: number;
+  createdAt: string;
+  label: string;
+}
+
+export interface SourceManifest extends SourceMetadata {
+  entries: { path: string; hash: string }[];
+  pins: Record<string, number>;
+}
+
+export interface SourceBlob {
+  projectId: string;
+  hash: string;
+  content: string;
+}
 
 export interface MessageImage {
   id: string;
@@ -39,12 +69,6 @@ export interface Step {
   error?: string;
 }
 
-export interface MessageArtifact {
-  versionN: number;
-  bytes: number;
-  label: string;
-}
-
 export interface MessageError {
   code: string;
   message: string;
@@ -58,60 +82,11 @@ export interface Message {
   text: string;
   images?: MessageImage[];
   steps?: Step[];
-  artifact?: MessageArtifact;
+  sourceRevision?: number;
   error?: MessageError;
   createdAt: string;
   /** 生成中入队的消息 */
   queued?: boolean;
-}
-
-export interface CollectionSpec {
-  name: string;
-  unique: string[][];
-  maxRows: number;
-}
-
-export interface ScanWarning {
-  code: string;
-  message: string;
-}
-
-export interface VersionMeta {
-  title: string;
-  pages: { name: string; index: number }[];
-  accent: string;
-  bytes: number;
-  lines: number;
-  fidCount: number;
-  collections: CollectionSpec[];
-  warnings: ScanWarning[];
-  generatedAt: string;
-  path: "generate" | "patch";
-  patchNotes?: string[];
-}
-
-export type VersionSource = "generate" | "chat" | "l1" | "l2" | "restore" | "template";
-
-export interface Version {
-  /** `${projectId}:${n}` */
-  id: string;
-  projectId: string;
-  n: number;
-  html: string;
-  label: string;
-  source: VersionSource;
-  meta: VersionMeta;
-  createdAt: string;
-}
-
-export interface AppRecord {
-  projectId: string;
-  collection: string;
-  id: string;
-  /** 业务字段 JSON 字符串（不含 id/createdAt/updatedAt），≤4KB */
-  data: string;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface Setting {
@@ -131,14 +106,6 @@ export interface Usage {
   toolCalls: number;
 }
 
-export interface ImageRef {
-  id: string;
-  mime: string;
-  dataUrl: string;
-  bytes: number;
-  createdAt: string;
-}
-
 export interface WorkspaceSetting {
   id: string;
   name: string;
@@ -150,7 +117,7 @@ export interface ModelSetting {
   connectorId: "model.openai-compatible";
   protocol: Protocol;
   baseUrl: string;
-  /** secret：永不进入 messages / versions / appData / 导出 / 日志 */
+  /** secret：永不进入 messages / 工程快照 / 导出 / 日志 */
   apiKey: string;
   model: string;
   updatedAt: string;
@@ -170,7 +137,6 @@ export interface McpServerSetting {
 export interface UiSetting {
   sidebarCollapsed: boolean;
   chatWidth: number;
-  deviceMode: "desktop" | "mobile";
   connectorsDismissed: boolean;
 }
 
@@ -178,19 +144,8 @@ export interface SettingValues {
   workspace: WorkspaceSetting;
   model: ModelSetting;
   mcpServers: McpServerSetting[];
-  /** R1：PUBLISH_KEY，secret */
   publishKey: string;
   ui: UiSetting;
 }
 
 export type SettingKey = keyof SettingValues;
-
-export interface ProjectExport {
-  format: "atoms-project";
-  version: 1;
-  exportedAt: string;
-  project: Project;
-  versions: Version[];
-  messages: Message[];
-  appData: AppRecord[];
-}

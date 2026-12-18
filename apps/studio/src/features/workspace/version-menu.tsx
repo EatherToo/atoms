@@ -2,12 +2,25 @@ import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { History } from "lucide-react";
 import { relativeTime } from "../../lib/format";
-import { listVersions, restoreVersion } from "../../store/versionStore";
+import { listProjectSnapshots, restoreProjectSnapshot } from "../../store/project-snapshot";
 import type { Project } from "../../store/types";
 import { useUiStore } from "../../store/uiStore";
 
 export function VersionMenu({ projectId, project }: { projectId: string; project: Project }) {
-  const versions = useLiveQuery(() => listVersions(projectId, 10), [projectId]) ?? [];
+  const current = project.sourceRevision;
+  const versions = useLiveQuery(async () =>
+    (await listProjectSnapshots(projectId)).slice(0, 10).map(item => ({ ...item, n: item.revision })),
+    [projectId]) ?? [];
+
+  const restore = async (n: number) => {
+    if (current === n) return;
+    try {
+      const next = (await restoreProjectSnapshot(projectId, n, project.sourceRevision)).revision;
+      useUiStore.getState().pushToast({ message: `已恢复并记录为 v${next}` });
+    } catch (error) {
+      useUiStore.getState().pushToast({ message: error instanceof Error ? error.message : "恢复版本失败" });
+    }
+  };
 
   return (
     <DropdownMenu.Root>
@@ -33,13 +46,8 @@ export function VersionMenu({ projectId, project }: { projectId: string; project
           ) : (
             versions.map((version) => (
               <DropdownMenu.Item
-                key={version.id}
-                onSelect={() => {
-                  if (version.n === project.draftVersion) return;
-                  void restoreVersion(projectId, version.n).then((next) => {
-                    useUiStore.getState().pushToast({ message: `已恢复并记录为 v${next.n}` });
-                  });
-                }}
+                key={version.n}
+                onSelect={() => void restore(version.n)}
                 className="flex cursor-pointer items-start gap-2 rounded-button px-2 py-1.5 outline-none data-[highlighted]:bg-line-soft"
               >
                 <span className="mt-0.5 text-[11px] text-ink-3">v{version.n}</span>
@@ -48,7 +56,7 @@ export function VersionMenu({ projectId, project }: { projectId: string; project
                   <span className="block text-[11px] text-ink-3">{relativeTime(version.createdAt)}</span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-0.5">
-                  {version.n === project.draftVersion ? (
+                  {version.n === current ? (
                     <span className="rounded bg-brand-soft px-1 text-[10px] text-brand">当前草稿</span>
                   ) : null}
                   {version.n === project.publishedVersion ? (

@@ -4,10 +4,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import {
   ChevronDown,
   CircleHelp,
-  Compass,
   FolderKanban,
   Home,
-  LayoutTemplate,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
@@ -28,8 +26,6 @@ import { useUiStore } from "../store/uiStore";
 const NAV = [
   { to: "/", label: "Home", icon: Home, end: true },
   { to: "/projects", label: "Projects", icon: FolderKanban },
-  { to: "/templates", label: "Templates", icon: LayoutTemplate },
-  { to: "/discover", label: "Discover", icon: Compass },
 ] as const;
 
 export function Sidebar() {
@@ -212,7 +208,7 @@ export function Sidebar() {
 
       <div className="mb-2 rounded-card border border-line bg-panel p-2.5 shadow-card">
         {model ? (
-          <p className="text-[12px] leading-relaxed text-ink-2">小提示：在 Preview 里点选任意元素即可直接修改</p>
+          <p className="text-[12px] leading-relaxed text-ink-2">小提示：在 Preview 里检查结果，再用聊天让 Agent 修改工程</p>
         ) : (
           <button
             type="button"

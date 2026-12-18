@@ -119,7 +119,7 @@ describe("planned connector cards", () => {
     ]);
     expect(PLANNED_CONNECTORS.map((card) => card.description)).toEqual([
       "收取付款与订阅；financial 契约已预留（per-call 授权 + 金额上限），本期未接入。",
-      "把生成的单文件应用导出为仓库并同步。",
+      "把生成的应用工程导出为仓库并同步。",
       "为应用接入数据库、登录与存储。",
     ]);
     for (const card of PLANNED_CONNECTORS) {

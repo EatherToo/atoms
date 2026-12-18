@@ -3,16 +3,15 @@ import type { AgentTool, ImagePart, ModelAdapter } from "@atoms/agent-loop";
 import { imageFromDataUrl } from "@atoms/agent-loop";
 import { createMemoryJournal } from "@atoms/agent-loop";
 import { newId } from "../lib/id";
-import { appendMessage, listMessages, updateMessage } from "../store/messageStore";
-import { getProject } from "../store/projectStore";
+import { appendMessage, listMessages } from "../store/messageStore";
+import { setClarification } from "../store/projectStore";
+import { commitProjectSnapshot } from "../store/project-snapshot";
+import { projectTurn, type ProjectHooks } from "./project-tools";
 import { readModelConfig } from "../store/settingsStore";
-import type { MessageError, MessageImage, Step, VersionMeta, VersionSource } from "../store/types";
+import type { MessageError, MessageImage, Step } from "../store/types";
 import { recordUsage } from "../store/usageStore";
-import { commitVersion, getDraftVersion } from "../store/versionStore";
 import { buildContext } from "./context";
 import { mapProviderError } from "./errors";
-import { buildSystemPrompt } from "./prompt";
-import type { PromptMode } from "./prompt";
 import { buildProvider } from "./provider";
 import { PhaseTracker } from "./steps";
 
@@ -24,71 +23,62 @@ export const ANTHROPIC_MAX_OUTPUT_TOKENS = 64_000;
 export const MODEL_REQUEST_TIMEOUT_MS = 1_800_000;
 export const RUN_MAX_DURATION_MS = 3_600_000;
 
-export interface ArtifactInput {
-  text: string;
-  mode: PromptMode;
-  baseHtml: string | null;
-  targetFids?: string[];
-  label?: string;
-}
-
-export type ArtifactResult =
-  | { ok: true; kind: "none" }
-  | {
-      ok: true;
-      kind: "html";
-      html: string;
-      meta: VersionMeta;
-      label: string;
-      source: VersionSource;
-    }
-  | { ok: false; error: MessageError };
-
 function stoppedFailure(result: { status: string; reason: string }): MessageError | null {
   if (result.status !== "stopped") return null;
-  if (result.reason === "output_limit") {
-    return {
-      code: "OUTPUT_LIMIT",
-      message: "模型输出达到长度上限，内容被截断，未生成完整 HTML",
-      hint: "请换用支持更长输出的模型，或简化需求后重试",
-    };
+  switch (result.reason) {
+    case "output_limit":
+      return {
+        code: "OUTPUT_LIMIT",
+        message: "模型本次输出达到长度上限，内容被截断，工程尚未完成，本次没有提交半成品。",
+        hint: "请换用支持更长输出的模型，或简化需求后点「再试一次」。",
+      };
+    case "content_filter":
+      return {
+        code: "CONTENT_FILTERED",
+        message: "模型输出被安全策略过滤，工程尚未完成，本次没有提交半成品。",
+        hint: "请调整需求后点「再试一次」。",
+      };
+    case "model_request_timeout":
+      return { code: "TIMEOUT", message: "单次模型请求超时，工程尚未完成，本次没有提交半成品。", hint: "点「再试一次」继续生成。" };
+    case "time_limit":
+      return { code: "TIMEOUT", message: "本轮生成超过最长运行时间，工程尚未完成，本次没有提交半成品。", hint: "点「再试一次」继续生成。" };
+    case "tool_limit":
+      return { code: "TOOL_LIMIT", message: "工具调用次数达到本轮上限，工程尚未完成，本次没有提交半成品。", hint: "点「再试一次」继续生成。" };
+    case "step_limit":
+      return { code: "STEP_LIMIT", message: "模型步骤达到本轮上限，工程尚未完成，本次没有提交半成品。", hint: "点「再试一次」继续生成。" };
+    case "attempt_limit":
+      return { code: "ATTEMPT_LIMIT", message: "模型请求尝试次数达到本轮上限，工程尚未完成，本次没有提交半成品。", hint: "点「再试一次」继续生成。" };
+    case "context_limit":
+      return { code: "CONTEXT_LIMIT", message: "对话上下文达到上限，自动压缩后仍无法继续，工程尚未完成，本次没有提交半成品。", hint: "请缩短需求或拆分任务后重试。" };
+    case "budget_limit":
+      return { code: "BUDGET_LIMIT", message: "本轮生成达到费用预算上限，工程尚未完成，本次没有提交半成品。", hint: "请调整预算后重试。" };
+    case "budget_unverifiable":
+      return { code: "BUDGET_UNVERIFIABLE", message: "无法确认本轮生成的费用预算用量，已停止，工程尚未完成，本次没有提交半成品。", hint: "请检查模型配置后重试。" };
+    case "recovery_required":
+      return { code: "RECOVERY_REQUIRED", message: "有工具调用的执行结果无法确认，为避免提交不完整工程已停止；本次没有提交半成品。", hint: "请检查当前版本后点「再试一次」。" };
+    default:
+      return { code: "RUN_STOPPED", message: `生成未完成，运行已停止（${result.reason}），本次没有提交半成品。`, hint: "点「再试一次」继续生成。" };
   }
-  if (result.reason === "content_filter") {
-    return {
-      code: "CONTENT_FILTERED",
-      message: "模型输出被安全策略过滤，未生成可用内容",
-      hint: "请调整需求后重试",
-    };
-  }
-  if (result.reason === "model_request_timeout" || result.reason === "time_limit") {
-    return { code: "TIMEOUT", message: "生成超时", hint: "点「再试一次」" };
-  }
-  return null;
 }
-
-/** 产物管线（模块 05）：提取 / 校验 / 后处理 / 元信息。04 只编排，不重复实现。 */
-export type ArtifactProcessor = (input: ArtifactInput) => Promise<ArtifactResult>;
 
 export interface RunInput {
   projectId: string;
   text: string;
-  mode: PromptMode;
-  targetFids?: string[];
-  label?: string;
   images?: MessageImage[];
 }
 
 export interface RunResult {
   ok: boolean;
-  versionN?: number;
+  awaitingAnswer?: boolean;
+  sourceRevision?: number;
   error?: MessageError;
   aborted?: boolean;
 }
 
 export interface RunHooks {
+  project: ProjectHooks;
   /** 测试与降级用：直接指定模型适配器，跳过 buildProvider */
   adapter?: ModelAdapter;
-  artifact: ArtifactProcessor;
   tools?: readonly AgentTool[];
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
@@ -166,8 +156,6 @@ async function execute(
   hooks: RunHooks,
   config: Awaited<ReturnType<typeof readModelConfig>>,
 ): Promise<RunResult> {
-  const draft = await getDraftVersion(input.projectId);
-  const baseHtml = draft?.html ?? null;
   const history = (await listMessages(input.projectId))
     .filter((message) => message.queued !== true)
     .map((message) => ({
@@ -176,7 +164,7 @@ async function execute(
       ...(message.images && message.images.length > 0 ? { images: message.images } : {}),
     }));
 
-  const context = buildContext({ history, userText: input.text, currentHtml: baseHtml });
+  const context = buildContext({ history, userText: input.text });
   let imageParts: ImagePart[] = [];
   try {
     imageParts = (input.images ?? []).map((image) => imageFromDataUrl(image.dataUrl));
@@ -195,12 +183,8 @@ async function execute(
 
   const baseAdapter = hooks.adapter ?? buildProvider(config!, { signal: hooks.signal });
   const { adapter, lastError } = captureErrors(baseAdapter);
-  const systemPrompt = buildSystemPrompt({
-    mode: input.mode,
-    hasCurrentApp: baseHtml !== null,
-    ...(input.targetFids === undefined ? {} : { targetFids: input.targetFids }),
-    hasTools: (hooks.tools?.length ?? 0) > 0,
-  });
+  const turn = await projectTurn(input.projectId, hooks.project);
+  const systemPrompt = turn.prompt;
 
   const { journal, sessionId, events } = seedJournal(context.history);
   const writer = await journal.openWriter(sessionId);
@@ -212,7 +196,8 @@ async function execute(
   let streamFailure: unknown;
   let toolCalls = 0;
   const publish = () => hooks.onSteps?.(tracker.steps());
-  const tools = hooks.tools?.map((tool): AgentTool => ({
+  const declarations = [...turn.tools, ...(hooks.tools ?? [])];
+  const tools = declarations.map((tool): AgentTool => ({
     ...tool,
     async execute(input, context) {
       hooks.onToolDraftClear?.();
@@ -221,6 +206,7 @@ async function execute(
       publish();
       try {
         const result = await tool.execute(input, context);
+        if (tool.name === "ask_user" && turn.state().clarification) run.cancel("user_cancelled");
         if (result.outcome === "succeeded") {
           tracker.onToolEnd(tool.name, result.content, context.invocationId);
         } else {
@@ -246,8 +232,9 @@ async function execute(
     model: adapter,
     modelId: config?.model ?? "test-model",
     systemPrompt,
-    ...(tools === undefined ? {} : { tools }),
-    // 内置文件 / 终端类工具不注册；只挂 MCP 工具
+    authorize: async (tool) => tool.effect === "read" || !!turn.tools.some(local => local.name === tool.name && tool.effect === "write"),
+    tools,
+    // 仅开放受限项目工具和用户配置的 MCP 工具。
     context: false,
     limits: {
       maxOutputTokens:
@@ -256,6 +243,10 @@ async function execute(
           : MODEL_MAX_OUTPUT_TOKENS,
       modelRequestTimeoutMs: MODEL_REQUEST_TIMEOUT_MS,
       maxRunDurationMs: RUN_MAX_DURATION_MS,
+      maxModelCalls: 240,
+      maxTotalAttempts: 360,
+      maxAuxiliaryCalls: 32,
+      maxToolCalls: 640,
     },
   });
 
@@ -307,8 +298,8 @@ async function execute(
     }
   }
 
-  let result = await run.result;
-  let aborted = result.status === "cancelled" || hooks.signal?.aborted === true;
+  const result = await run.result;
+  const aborted = (result.status === "cancelled" && !turn.state().clarification) || hooks.signal?.aborted === true;
 
   if (toolCalls > 0) await recordUsage({ kind: "tool", toolCalls });
   publish();
@@ -329,7 +320,6 @@ async function execute(
     promptTokens: result.usage.inputTokensKnown,
     completionTokens: result.usage.outputTokensKnown,
   };
-  // 成功路径的用量由 commitVersion 统一累加（03 §4.1）；无版本产出的路径在这里补记一次。
   const recordUsageOnce = async () => {
     await recordUsage({ kind: "llm", ...usage });
   };
@@ -362,145 +352,21 @@ async function execute(
     return { ok: false, error: stopped };
   }
 
-  const artifactFor = (candidate: string) =>
-    hooks.artifact({
-      text: candidate,
-      mode: input.mode,
-      baseHtml,
-      ...(input.targetFids === undefined ? {} : { targetFids: input.targetFids }),
-      ...(input.label === undefined ? {} : { label: input.label }),
-    });
-  let artifact = await artifactFor(text);
-  let retried = false;
-
-  // 05 §7: validation failures get one automatic retry with a fix instruction.
-  while (!artifact.ok && !retried && !aborted) {
-    retried = true;
-    const fix = artifact.error.hint ?? `上一次输出未通过校验：${artifact.error.message}。请重新输出完整的 HTML 代码块。`;
-    const retryRun = await session.start({ text: fix });
-    const onAbort = () => retryRun.cancel("user_cancelled");
-    hooks.signal?.addEventListener("abort", onAbort, { once: true });
-    let retryText = "";
-    let retryFailure: unknown;
-    try {
-      for await (const observation of retryRun.events) {
-        const event = (
-          observation as { event?: { type?: string; delta?: string; id?: string; name?: string } }
-        ).event;
-        if (observation.type === "model.delta" && event?.type === "text" && typeof event.delta === "string") {
-          retryText += event.delta;
-          tracker.onDelta(event.delta);
-          hooks.onDelta?.(event.delta);
-          publish();
-        } else if (
-          observation.type === "model.delta" &&
-          event?.type === "reasoning.summary" &&
-          typeof event.delta === "string"
-        ) {
-          hooks.onReasoning?.(event.delta);
-        } else if (
-          observation.type === "model.delta" &&
-          event?.type === "tool.start" &&
-          typeof event.id === "string" &&
-          typeof event.name === "string"
-        ) {
-          hooks.onToolDraftStart?.(event.id, event.name);
-        } else if (
-          observation.type === "model.delta" &&
-          event?.type === "tool.delta" &&
-          typeof event.id === "string" &&
-          typeof event.delta === "string"
-        ) {
-          hooks.onToolDraftDelta?.(event.id, event.delta);
-        }
-      }
-    } catch (error) {
-      if (!hooks.signal?.aborted) retryFailure = lastError() ?? error;
-    }
-    hooks.signal?.removeEventListener("abort", onAbort);
-    result = await retryRun.result;
-    aborted = result.status === "cancelled" || hooks.signal?.aborted === true;
-    usage.calls += Math.max(1, result.usage.attempts);
-    usage.promptTokens += result.usage.inputTokensKnown;
-    usage.completionTokens += result.usage.outputTokensKnown;
-    if (aborted) break;
-    if (result.status === "failed" || retryFailure !== undefined) {
-      streamFailure = retryFailure ?? streamFailure;
-      break;
-    }
-    if (stoppedFailure(result)) break;
-    text = retryText;
-    artifact = await artifactFor(retryText);
-  }
   await session.close();
-
-  if (aborted) {
-    tracker.onError("已停止");
-    publish();
-    await appendMessage({ projectId: input.projectId, role: "assistant", text: "已停止", steps: tracker.steps() });
-    return { ok: false, aborted: true };
+  await recordUsageOnce();
+  const { clarification, failure, template, files, reason, baseRevision, dirty } = turn.state();
+  const message = { projectId: input.projectId, role: "assistant" as const, steps: tracker.steps() };
+  if (clarification) {
+    await appendMessage({ ...message, text: clarification.questions.map(q => q.question).join("\n\n") });
+    return { ok: true, awaitingAnswer: true };
   }
-
-  if (result.status === "failed" || streamFailure !== undefined) {
-    const mapped = mapProviderError(
-      lastError() ?? streamFailure ?? Object.assign(new Error(result.error ?? "生成失败"), { code: "PROVIDER_ERROR" }),
-    );
-    tracker.onError(mapped.message);
-    publish();
-    await recordUsageOnce();
-    await appendMessage({ projectId: input.projectId, role: "assistant", text: mapped.message, steps: tracker.steps(), error: mapped });
-    return { ok: false, error: mapped };
+  if (failure || !template || !dirty) {
+    const error = { code: failure?.code ?? "NO_SOURCE", message: failure?.message ?? "模型没有提交工程修改，请重新生成" };
+    await appendMessage({ ...message, text: error.message, error });
+    return { ok: false, error };
   }
-
-  const stoppedRetry = stoppedFailure(result);
-  if (stoppedRetry) {
-    tracker.onError(stoppedRetry.message);
-    publish();
-    await recordUsageOnce();
-    await appendMessage({
-      projectId: input.projectId,
-      role: "assistant",
-      text: stoppedRetry.message,
-      steps: tracker.steps(),
-      error: stoppedRetry,
-    });
-    return { ok: false, error: stoppedRetry };
-  }
-
-  if (!artifact.ok) {
-    tracker.onError(artifact.error.message);
-    publish();
-    await recordUsageOnce();
-    await appendMessage({
-      projectId: input.projectId,
-      role: "assistant",
-      text: artifact.error.message,
-      steps: tracker.steps(),
-      error: artifact.error,
-    });
-    return { ok: false, error: artifact.error };
-  }
-
-  if (artifact.kind === "none") {
-    await recordUsageOnce();
-    await appendMessage({ projectId: input.projectId, role: "assistant", text, steps: tracker.steps() });
-    return { ok: true };
-  }
-
-  const assistant = await appendMessage({ projectId: input.projectId, role: "assistant", text, steps: tracker.steps() });
-  const version = await commitVersion({
-    projectId: input.projectId,
-    html: artifact.html,
-    label: artifact.label,
-    source: artifact.source,
-    meta: artifact.meta,
-    messageId: assistant.id,
-    usage,
-  });
-  tracker.onVerified();
-  publish();
-  await updateMessage(assistant.id, { steps: tracker.steps() });
-
-  const project = await getProject(input.projectId);
-  return { ok: true, versionN: version.n, ...(project ? {} : {}) };
+  const answer = await appendMessage({ ...message, text: text || reason });
+  const snapshot = await commitProjectSnapshot({ projectId: input.projectId, template, files, baseRevision, label: reason, messageId: answer.id });
+  await setClarification(input.projectId, undefined);
+  return { ok: true, sourceRevision: snapshot.revision };
 }

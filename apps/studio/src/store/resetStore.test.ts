@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "./dexie";
 import { appendMessage } from "./messageStore";
 import { createProject } from "./projectStore";
+import { commitProjectSnapshot } from "./project-snapshot";
 import { clearLocalData, countLocalData } from "./resetStore";
 import { writeModelConfig, writePublishKey } from "./settingsStore";
 import { useUiStore } from "./uiStore";
@@ -12,19 +13,17 @@ beforeEach(async () => {
 });
 
 describe("countLocalData", () => {
-  it("reports what would be deleted", async () => {
+  it("reports projects, snapshots and messages that would be deleted", async () => {
     const project = await createProject({ name: "p", accent: "#000000" });
     await appendMessage({ projectId: project.id, role: "user", text: "hi" });
-    await db.appData.put({
+    await commitProjectSnapshot({
       projectId: project.id,
-      collection: "bookings",
-      id: "r1",
-      data: "{}",
-      createdAt: "",
-      updatedAt: "",
+      template: "frontend",
+      files: { "index.ts": "export {}" },
+      baseRevision: 0,
     });
 
-    expect(await countLocalData()).toEqual({ projects: 1, versions: 0, messages: 1, appData: 1 });
+    expect(await countLocalData()).toEqual({ projects: 1, revisions: 1, messages: 1 });
   });
 });
 
@@ -47,6 +46,7 @@ describe("clearLocalData", () => {
     expect(await db.projects.count()).toBe(0);
     expect(await db.messages.count()).toBe(0);
     expect(await db.settings.count()).toBe(0);
+    expect(await db.projectSnapshots.count()).toBe(0);
   });
 
   it("resets the in-memory ui state", async () => {

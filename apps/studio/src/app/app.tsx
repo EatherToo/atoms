@@ -5,8 +5,6 @@ import { GlobalModals } from "./global-modals";
 import { ToastHost } from "./toast-host";
 import { HomePage } from "../pages/home-page";
 import { ProjectsPage } from "../pages/projects-page";
-import { TemplatesPage } from "../pages/templates-page";
-import { DiscoverPage } from "../pages/discover-page";
 import { WorkspacePage } from "../pages/workspace-page";
 import { FullPreviewPage } from "../pages/full-preview-page";
 import { readPublishKeyFromUrl, stripPublishKeyFromUrl } from "../lib/publish-key-link";
@@ -61,8 +59,6 @@ export function App() {
         <Route element={<AppShell />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/projects" element={<ProjectsPage />} />
-          <Route path="/templates" element={<TemplatesPage />} />
-          <Route path="/discover" element={<DiscoverPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
         <Route path="/p/:projectId" element={<WorkspacePage />} />

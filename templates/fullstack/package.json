@@ -1,0 +1,28 @@
+{
+  "name": "tasks-fullstack",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.26.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @app/web dev",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "check": "pnpm typecheck && pnpm test",
+    "build": "pnpm build:web && pnpm build:worker",
+    "build:web": "pnpm --filter @app/web build",
+    "build:worker": "pnpm --filter @app/api exec vite build",
+    "dev:web": "pnpm --filter @app/web exec vite --mode worker",
+    "dev:worker": "pnpm --filter @app/api exec wrangler dev --local --port 8787",
+    "migrate:local": "pnpm --filter @app/api exec wrangler d1 migrations apply DB --local"
+  },
+  "devDependencies": {
+    "@app/api": "workspace:*",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,36 +1,30 @@
-# Atoms 技术方案（拆分版）
+# Atoms 技术方案
 
-> 本目录是 `docs/技术方案.md`（v1.1）的**评审 + 拆分**结果。
-> v1.1 保留为历史基线；**实现以本目录为准**。
-> **基线 = v1.1 + P0 修订（R1–R7）**。P1 / P2 已搁置，不纳入本期实现范围。
+本目录描述仓库当前的实现。系统只有一条工程生成链路：源码以 `sourceRevision` 快照保存，在 Vivari 中预览，在浏览器内构建后部署到 Pages、Worker 与 D1。旧 HTML 生成、Design、`atoms.db` 与旧发布接口已经删除。
 
 ## 阅读顺序
 
-| # | 文档 | 内容 |
-| --- | --- | --- |
-| 00 | [方案评审](./00-方案评审.md) | 合理性分析、**P0 修订 R1–R7（已采纳）**、搁置清单 R8–R26、优先级原则 |
-| 01 | [总览](./01-总览.md) | 范围、宪法（D1–D11）、架构、模块地图、依赖顺序、全局约束、跨模块契约索引 |
-| 02 | [工程基建与仓库骨架](./02-工程基建与仓库骨架.md) | monorepo、TS 配置、依赖、3 个 Worker 配置、D1 迁移、脚本 |
-| 03 | [数据模型与本地存储](./03-数据模型与本地存储.md) | Dexie schema、store 分层、版本与撤销、凭据导出/导入 |
-| 04 | [模型接入与 Agent 运行时](./04-模型接入与Agent运行时.md) | Provider 工厂、系统提示词、上下文、Session 编排、阶段、用量 |
-| 05 | [产物管线与生成契约](./05-产物管线与生成契约.md) | 提取（整文件 / patch）、校验、后处理、manifest 规范化、元信息、静态扫描、element-map |
-| 06 | [预览沙箱与桥协议](./06-预览沙箱与桥协议.md) | iframe 沙箱、CSP、桥脚本、postMessage 协议、坐标映射、Console、渲染 |
-| 07 | [Design 点选即改](./07-Design点选即改.md) | 交互规格、覆盖层、L1 补丁算法、L2 定向修改、撤销 |
-| 08 | [atoms.db 数据引擎与三端适配](./08-atomsdb数据引擎与三端适配.md) | API 契约、共用纯引擎、三端 shim、`compose*Html`、CSP 常量、三端对拍 |
-| 09 | [发布服务与云数据后端](./09-发布服务与云数据后端.md) | 双层鉴权、发布管理 API、D1 schema、`where` 下推、原子 `$inc`、限流配额、缓存 |
-| 10 | [Connectors 与 MCP](./10-Connectors与MCP.md) | Connector 契约、模型设置、MCP 客户端、演示 MCP Server |
-| 11 | [工作台界面与交互规格](./11-工作台界面与交互规格.md) | 路由、外壳、Home、Workspace、Preview/Code、弹层、视觉规范、键盘 |
-| 12 | [模板、种子与导出](./12-模板种子与导出.md) | 4 模板、3 种子、`seed.mjs`、导出离线 HTML、lint |
-| 13 | [测试与验收](./13-测试与验收.md) | 单测矩阵、36 项手工验收、风险兜底对照、已知限制 |
+| 文档 | 内容 |
+| --- | --- |
+| [01 · 总览与依赖](./01-总览与依赖.md) | 系统架构、模块边界、依赖关系与全局约束 |
+| [02 · 共享包](./02-共享包.md) | `agent-loop` 与 `connector-spec` |
+| [03 · 本地状态与版本](./03-本地状态与版本.md) | Dexie、`sourceRevision`、快照与文件去重 |
+| [04 · Agent 运行时](./04-Agent运行时.md) | 模型接入、上下文、工具、停止与用量 |
+| [05 · 工程生成](./05-工程生成.md) | 双模板、项目工具、文件权限与提交 |
+| [06 · 预览](./06-预览.md) | Vivari 宿主、来源隔离、构建阶段 |
+| [07 · 构建与发布](./07-构建与发布.md) | 浏览器构建、预构建上传、Cloudflare 部署 |
+| [08 · 工作台与连接器](./08-工作台与连接器.md) | 页面、工作区、Connectors、MCP |
+| [09 · 测试与运行](./09-测试与运行.md) | 命令、测试、环境变量与已知限制 |
 
-## 相对 v1.1 的结构性变化（仅 P0）
+## 依赖分层
 
-1. **patch 协议**（D10 / R7）：修改链路从「整文件重写」改为「定点替换优先」。
-2. **发布鉴权双层凭据**（D11 / R1 / R6）：`PUBLISH_KEY`（发布许可）+ `ownerToken`（所有权），并提供项目 JSON 导出/导入。
-3. **读路径下推 + 限流改 Rate Limiting binding**（R3 / R4）：`where` 下推 SQL、`count` 用 `COUNT(*)`、删除 `app_rate` 表；业务字段排序不下推（走内存 `applyQuery`）。
-4. **字段名白名单 + `json_type` NULL 语义修正**（R2）。
-5. **缓存策略重排**（R5）：manifest 不缓存、数据 API `no-store`、HTML 加 ETag。
+```text
+@atoms/agent-loop ──┐
+@atoms/connector-spec ┘──> apps/studio
 
-## 搁置项
+workers/publish（独立）      workers/mcp-demo（独立）
+templates/{frontend,fullstack}（独立 workspace，互不依赖）
+runtimes/vivari-host（独立 workspace，依赖 @vivari/core 与 pnpm）
+```
 
-P1（R8–R18）与 P2（R19–R26）**未纳入基线**。每项的「问题 / 搁置后的现状 / 建议方向」见 [00-方案评审.md §4](./00-方案评审.md)；对验收的影响见 [13-测试与验收.md §4.1](./13-测试与验收.md)。
+`apps/studio` 通过 HTTP 访问发布服务；工程源码快照通过 iframe 与 MessagePort 交给 Vivari 宿主。

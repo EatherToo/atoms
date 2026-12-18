@@ -1,24 +1,32 @@
 import { expect, it } from "vitest";
 import { checkArchitecture, dependencyViolation } from "./check-architecture.mjs";
 
+it.each([
+  ["fullstack/packages/web/src/App.tsx", "@app/api"],
+  ["fullstack/packages/api/src/app.ts", "@app/ui"],
+  ["frontend/packages/web/src/App.tsx", "@app/contracts"],
+  ["fullstack/packages/contracts/src/index.ts", "react"],
+  ["fullstack/packages/web/src/main.tsx", "../../api/src/app"],
+  ["frontend/packages/web/src/App.tsx", "@app/ui/src/Dialog"],
+])("rejects invalid template dependency %s -> %s", (file, specifier) => {
+  expect(dependencyViolation(`templates/${file}`, specifier)).toBeTruthy();
+});
+
 it("rejects upward and cross-boundary dependencies", () => {
   expect(
-    dependencyViolation("packages/agent-loop/src/session.ts", "@atoms/app-runtime"),
+    dependencyViolation("packages/agent-loop/src/session.ts", "@atoms/connector-spec"),
   ).toBeTruthy();
   expect(
     dependencyViolation("packages/agent-loop/src/session.ts", "../../apps/studio/src/main"),
   ).toBeTruthy();
   expect(
-    dependencyViolation("packages/design-patch/src/patch.ts", "react"),
-  ).toBeTruthy();
-  expect(
-    dependencyViolation("packages/app-runtime/src/engine/query.ts", "dexie"),
+    dependencyViolation("packages/connector-spec/src/index.ts", "react"),
   ).toBeTruthy();
   expect(
     dependencyViolation("packages/connector-spec/src/index.ts", "@atoms/agent-loop"),
   ).toBeTruthy();
   expect(
-    dependencyViolation("workers/publish/src/index.ts", "@atoms/app-runtime"),
+    dependencyViolation("workers/publish/src/index.ts", "@atoms/connector-spec"),
   ).toBeTruthy();
   expect(
     dependencyViolation("workers/publish/src/index.ts", "../../apps/studio/src/lib/env"),
@@ -28,43 +36,19 @@ it("rejects upward and cross-boundary dependencies", () => {
   ).toBeTruthy();
 });
 
-it("allows downward composition and the DOM-free subpaths", () => {
+it("allows public internal package entries and template-local imports", () => {
   expect(
     dependencyViolation("apps/studio/src/agent/runner.ts", "@atoms/agent-loop"),
   ).toBeUndefined();
   expect(
-    dependencyViolation("apps/studio/src/agent/artifact.ts", "@atoms/design-patch"),
+    dependencyViolation("apps/studio/src/agent/project-tools.ts", "@atoms/agent-loop"),
   ).toBeUndefined();
   expect(
-    dependencyViolation("apps/studio/src/bridge/previewHost.ts", "@atoms/app-runtime"),
+    dependencyViolation("workers/publish/src/routes/prebuilt.ts", "../../types.js"),
   ).toBeUndefined();
   expect(
-    dependencyViolation("workers/publish/src/routes/appDb.ts", "@atoms/app-runtime/engine"),
+    dependencyViolation("templates/fullstack/packages/web/src/App.tsx", "@app/ui"),
   ).toBeUndefined();
-  expect(
-    dependencyViolation("workers/publish/src/lib/cors.ts", "@atoms/app-runtime/protocol"),
-  ).toBeUndefined();
-  expect(
-    dependencyViolation("packages/app-runtime/src/index.ts", "./engine/index.js"),
-  ).toBeUndefined();
-});
-
-it("allows the studio to import seed templates as raw assets", () => {
-  expect(
-    dependencyViolation(
-      "apps/studio/src/features/templates/seed.ts",
-      "../../../../../seeds/templates/market-booth.html?raw",
-    ),
-  ).toBeUndefined();
-  expect(
-    dependencyViolation(
-      "apps/studio/src/features/templates/seed.ts",
-      "../../../../../seeds/discover/secret.html?raw",
-    ),
-  ).toBeUndefined();
-  expect(
-    dependencyViolation("apps/studio/src/features/templates/seed.ts", "../../../../workers/publish/x.html?raw"),
-  ).toBeTruthy();
 });
 
 it("keeps the current tree free of architecture violations", () => {

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -7,8 +7,9 @@ const migrationPath = join(
   dirname(fileURLToPath(import.meta.url)),
   "..",
   "migrations",
-  "0001_init.sql",
 );
+const schemaSql = readdirSync(migrationPath).filter(name => name.endsWith(".sql")).sort()
+  .map(name => readFileSync(join(migrationPath, name), "utf8")).join("\n");
 
 interface D1MetaLike {
   duration: number;
@@ -113,7 +114,7 @@ export class TestD1 {
   readonly log: ExecutedQuery[] = [];
   lastMeta: D1MetaLike = makeMeta(0, 0);
 
-  constructor(schema: string = readFileSync(migrationPath, "utf8")) {
+  constructor(schema: string = schemaSql) {
     this.sqlite = new DatabaseSync(":memory:");
     this.sqlite.exec(schema);
   }

@@ -4,25 +4,19 @@ import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Code2, Download, ExternalLink, Eye, MoreHorizontal, Trash2 } from "lucide-react";
 import type { Project } from "../../store/types";
-import { getDraftVersion } from "../../store/versionStore";
 import { deleteProject } from "../../store/projectStore";
-import { exportProject } from "../../store/exportImport";
 import { readUiSettings, updateUiSettings } from "../../store/settingsStore";
 import { useUiStore } from "../../store/uiStore";
 import { UNTITLED_PROJECT_NAME } from "../../lib/format";
 import { autoNameProject } from "../../agent/title";
-import { copyText, downloadText } from "../../lib/download";
-import { composeExportHtml } from "@atoms/app-runtime";
-import { projectExportFileName } from "../projects/project-io";
-import { CodeView } from "../code/code-view";
-import { PreviewView } from "../preview/preview-view";
+import { ProjectCodeView } from "../code/project-code-view";
+import { downloadProjectZip, useProjectSource } from "../code/project-source";
+import { ProjectPreview } from "../preview/ProjectPreview";
+import { StarterPreview } from "../preview/starter-preview";
 import { ChatPanel } from "./chat-panel";
 import { startProjectRun, takePendingPrompt } from "./run-controller";
-import { useRunViewStore } from "./run-store";
 import { WorkspaceTopBar } from "./workspace-top-bar";
 import { routeFor } from "./navigation";
-import { useDesignStore } from "../design/use-design-session";
-import { flushAndUndo } from "../design/l1-committer";
 
 function itemClass() {
   return "flex cursor-pointer items-center gap-2 rounded-button px-3 py-1.5 text-[12.5px] text-ink-2 outline-none data-[highlighted]:bg-line-soft";
@@ -32,11 +26,12 @@ export function WorkspaceView({ project }: { project: Project }) {
   const projectId = project.id;
   const navigate = useNavigate();
   const rightTab = useUiStore((state) => state.rightTab);
-  const version = useLiveQuery(() => getDraftVersion(projectId), [projectId]);
   const uiSettings = useLiveQuery(() => readUiSettings(), []);
   const [chatCollapsed, setChatCollapsed] = useState(false);
   const [chatWidth, setChatWidth] = useState(360);
-  const activeRun = useRunViewStore((state) => state.active[projectId]);
+  const source = useProjectSource(projectId, project.sourceRevision);
+  const snapshot = source?.snapshot;
+  const loading = <div className="grid h-full place-items-center text-sm text-ink-2" role="status">{source?.error || "正在读取工程…"}</div>;
 
   useEffect(() => {
     if (uiSettings?.chatWidth) setChatWidth(uiSettings.chatWidth);
@@ -49,56 +44,14 @@ export function WorkspaceView({ project }: { project: Project }) {
       void startProjectRun({
         projectId,
         text: pending.text,
-        mode: pending.mode,
         ...(pending.images && pending.images.length > 0 ? { images: pending.images } : {}),
       });
     }
     if (project.name !== UNTITLED_PROJECT_NAME) void autoNameProject(projectId);
     return () => {
-      useDesignStore.getState().reset();
       useUiStore.getState().setCurrentProject(null);
     };
   }, [projectId]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const editing = Boolean(target?.closest("input, textarea, select, [contenteditable='true']"));
-      if (event.metaKey || event.ctrlKey) {
-        const key = event.key.toLowerCase();
-        if (key === "z" && !event.shiftKey) {
-          event.preventDefault();
-          void flushAndUndo(projectId);
-        } else if (key === "s") {
-          event.preventDefault();
-        }
-        return;
-      }
-      if (useUiStore.getState().activeModal !== null) return;
-      if (event.key === "Escape") {
-        const design = useDesignStore.getState();
-        if (design.selected) {
-          event.preventDefault();
-          design.clearSelection();
-        } else if (design.on) {
-          event.preventDefault();
-          design.setOn(false);
-        }
-        return;
-      }
-      if ((event.key === "e" || event.key === "E") && !editing && useUiStore.getState().rightTab === "preview") {
-        event.preventDefault();
-        const design = useDesignStore.getState();
-        design.setOn(!design.on);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [projectId]);
-
-  useEffect(() => {
-    if (rightTab !== "preview") useDesignStore.getState().setOn(false);
-  }, [rightTab]);
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -118,26 +71,6 @@ export function WorkspaceView({ project }: { project: Project }) {
     window.addEventListener("pointerup", up);
   };
 
-  const copyHtml = async () => {
-    if (!version) return;
-    const ok = await copyText(version.html);
-    useUiStore.getState().pushToast({ message: ok ? "已复制当前 HTML" : "复制失败" });
-  };
-
-  const downloadHtml = () => {
-    if (!version) {
-      useUiStore.getState().pushToast({ message: "还没有可导出的版本" });
-      return;
-    }
-    const exported = composeExportHtml(version.html, `p-${projectId}`);
-    downloadText(`${project.name.replace(/[\\/:*?"<>|]+/g, "_").trim() || "app"}.html`, exported, "text/html;charset=utf-8");
-  };
-
-  const exportJson = async () => {
-    const data = await exportProject(projectId);
-    downloadText(projectExportFileName(project.name), JSON.stringify(data, null, 2), "application/json;charset=utf-8");
-  };
-
   const remove = () => {
     if (!window.confirm(`删除项目「${project.name}」及其全部版本与消息？`)) return;
     void deleteProject(projectId).then(() => {
@@ -151,6 +84,7 @@ export function WorkspaceView({ project }: { project: Project }) {
       <WorkspaceTopBar
         project={project}
         projectId={projectId}
+        snapshot={snapshot}
         chatCollapsed={chatCollapsed}
         onToggleChat={() => setChatCollapsed((value) => !value)}
       />
@@ -198,6 +132,11 @@ export function WorkspaceView({ project }: { project: Project }) {
                 <Code2 size={13} strokeWidth={1.75} /> Code
               </button>
             </div>
+            {project.sourceRevision ? <div className="ml-auto flex items-center gap-3 pr-2 text-[12px] text-ink-2">
+              <span>{project.sourceTemplate === "fullstack" ? "全栈" : "纯前端"} · v{project.sourceRevision}</span>
+              <a href={routeFor.preview(projectId)} target="_blank" rel="noopener" aria-label="全屏预览" title="全屏预览"
+                className="rounded-button p-1.5 hover:bg-line-soft"><ExternalLink size={15} /></a>
+            </div> : null}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
                 <button
@@ -220,14 +159,9 @@ export function WorkspaceView({ project }: { project: Project }) {
                   >
                     <ExternalLink size={13} strokeWidth={1.75} /> 在新窗口打开
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item className={itemClass()} onSelect={() => void copyHtml()}>
-                    复制当前 HTML
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item className={itemClass()} onSelect={() => downloadHtml()}>
-                    <Download size={13} strokeWidth={1.75} /> 下载 HTML
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item className={itemClass()} onSelect={() => void exportJson()}>
-                    导出项目 JSON
+                  <DropdownMenu.Item className={itemClass()} disabled={!snapshot}
+                    onSelect={() => snapshot && downloadProjectZip(project.name, snapshot)}>
+                    <Download size={13} /> 导出工程 ZIP
                   </DropdownMenu.Item>
                   <DropdownMenu.Separator className="my-1 h-px bg-line-soft" />
                   <DropdownMenu.Item className={`${itemClass()} text-danger`} onSelect={() => remove()}>
@@ -239,13 +173,16 @@ export function WorkspaceView({ project }: { project: Project }) {
           </div>
           <div className="min-h-0 flex-1">
             <div className={rightTab === "preview" ? "h-full" : "hidden"} aria-hidden={rightTab !== "preview"}>
-              <PreviewView projectId={projectId} project={project} version={version} />
+              {project.sourceRevision ? snapshot
+                ? <ProjectPreview files={snapshot.files} projectId={projectId} revision={snapshot.revision} /> : loading
+                : <StarterPreview projectId={projectId} />}
             </div>
             <div className={rightTab === "code" ? "h-full" : "hidden"} aria-hidden={rightTab !== "code"}>
-              <CodeView project={project} version={version} />
+              {project.sourceRevision ? snapshot
+                ? <ProjectCodeView key={projectId} name={project.name} snapshot={snapshot} /> : loading
+                : <div className="grid h-full place-items-center text-sm text-ink-2" role="status">还没有可查看的工程源码</div>}
             </div>
           </div>
-          {activeRun ? null : null}
         </section>
       </div>
     </div>

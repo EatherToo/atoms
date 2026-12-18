@@ -1,0 +1,12 @@
+{
+  "name": "tasks-api",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-05-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tasks-local",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

@@ -5,10 +5,7 @@ beforeEach(() => {
   useUiStore.setState({
     currentProjectId: null,
     buildState: "idle",
-    designMode: false,
-    selectedFid: null,
     rightTab: "preview",
-    deviceMode: "desktop",
     activeModal: null,
     toasts: [],
   });
@@ -36,17 +33,6 @@ describe("build state machine", () => {
   it("refuses a second concurrent build", () => {
     useUiStore.getState().startBuild();
     expect(useUiStore.getState().startBuild()).toBe(false);
-  });
-});
-
-describe("design mode", () => {
-  it("clears the selection when leaving design mode", () => {
-    useUiStore.getState().setDesignMode(true);
-    useUiStore.getState().selectFid("cta-book");
-    expect(useUiStore.getState().selectedFid).toBe("cta-book");
-
-    useUiStore.getState().setDesignMode(false);
-    expect(useUiStore.getState().selectedFid).toBe(null);
   });
 });
 

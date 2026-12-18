@@ -1,24 +1,15 @@
 import { useNavigate, Link } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { MoreHorizontal, Upload } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import { listProjects, duplicateProject, deleteProject } from "../store/projectStore";
-import { exportProject } from "../store/exportImport";
 import { useUiStore } from "../store/uiStore";
-import { copyText, downloadText, pickFile } from "../lib/download";
+import { copyText } from "../lib/download";
 import { relativeTime } from "../lib/format";
-import { publishedUrl } from "../lib/env";
-import { importProjectFromFile, projectExportFileName } from "../features/projects/project-io";
 import type { Project } from "../store/types";
 
 function itemClass() {
   return "cursor-pointer rounded-button px-3 py-1.5 text-[12.5px] text-ink-2 outline-none data-[highlighted]:bg-line-soft";
-}
-
-function exportJson(project: Project) {
-  void exportProject(project.id).then((data) => {
-    downloadText(projectExportFileName(project.name), JSON.stringify(data, null, 2), "application/json;charset=utf-8");
-  });
 }
 
 function ProjectCard({ project }: { project: Project }) {
@@ -81,11 +72,11 @@ function ProjectCard({ project }: { project: Project }) {
               >
                 复制项目
               </DropdownMenu.Item>
-              {project.publishedSlug ? (
+              {project.hostedRelease?.url ? (
                 <DropdownMenu.Item
                   className={itemClass()}
                   onSelect={() => {
-                    void copyText(publishedUrl(project.publishedSlug!)).then(() =>
+                    void copyText(project.hostedRelease!.url).then(() =>
                       useUiStore.getState().pushToast({ message: "已复制线上链接" }),
                     );
                   }}
@@ -93,9 +84,6 @@ function ProjectCard({ project }: { project: Project }) {
                   复制线上链接
                 </DropdownMenu.Item>
               ) : null}
-              <DropdownMenu.Item className={itemClass()} onSelect={() => exportJson(project)}>
-                导出项目 JSON
-              </DropdownMenu.Item>
               <DropdownMenu.Separator className="my-1 h-px bg-line-soft" />
               <DropdownMenu.Item
                 className={`${itemClass()} text-danger`}
@@ -118,17 +106,6 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const projects = useLiveQuery(() => listProjects(), []) ?? [];
 
-  const onImport = async () => {
-    const file = await pickFile(".json,application/json");
-    if (!file) return;
-    try {
-      const project = await importProjectFromFile(file);
-      if (project) navigate(`/p/${project.id}`);
-    } catch (error) {
-      useUiStore.getState().pushToast({ message: error instanceof Error ? error.message : "导入失败" });
-    }
-  };
-
   return (
     <div className="mx-auto w-full max-w-[1100px] px-6 py-8">
       <div className="mb-5 flex items-center justify-between">
@@ -136,18 +113,11 @@ export function ProjectsPage() {
           <h1 className="text-[20px] font-semibold tracking-tight">Projects</h1>
           <p className="mt-0.5 text-[12.5px] text-ink-3">{projects.length} 个项目</p>
         </div>
-        <button
-          type="button"
-          onClick={() => void onImport()}
-          className="inline-flex h-8 items-center gap-1.5 rounded-button border border-line bg-panel px-3 text-[12px] text-ink-2 hover:bg-line-soft"
-        >
-          <Upload size={13} strokeWidth={1.75} /> 导入项目
-        </button>
       </div>
       {projects.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-card border border-dashed border-line bg-panel px-6 py-16 text-center">
           <p className="text-[14px] font-medium">还没有项目</p>
-          <p className="text-[12.5px] text-ink-3">从 Home 描述一个想法，或从 Templates 选一个模板开始。</p>
+          <p className="text-[12.5px] text-ink-3">从 Home 描述一个想法开始。</p>
           <Link to="/" className="rounded-button bg-ink px-3 py-1.5 text-[12px] text-white">
             去 Home 开始
           </Link>

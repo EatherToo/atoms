@@ -1,10 +1,10 @@
 import { buildMcpAgentTools } from "../../agent/mcp-tools";
-import { processArtifact } from "../../agent/artifact";
-import { runAgent, type ArtifactProcessor, type RunResult } from "../../agent/runner";
+import { runAgent, type RunResult } from "../../agent/runner";
 import { autoNameProject } from "../../agent/title";
-import type { PromptMode } from "../../agent/prompt";
 import { appendMessage, dequeueMessage, removeQueued } from "../../store/messageStore";
 import { readMcpServers } from "../../store/settingsStore";
+import { getProject } from "../../store/projectStore";
+import { loadProjectTemplate } from "../../lib/project-template";
 import { useUiStore } from "../../store/uiStore";
 import type { MessageImage } from "../../store/types";
 import { useRunViewStore } from "./run-store";
@@ -13,7 +13,6 @@ const controllers = new Map<string, AbortController>();
 
 interface PendingPrompt {
   text: string;
-  mode: "build" | "plan";
   images?: MessageImage[];
 }
 
@@ -22,10 +21,9 @@ const pendingPrompts = new Map<string, PendingPrompt>();
 export function setPendingPrompt(
   projectId: string,
   text: string,
-  mode: "build" | "plan" = "build",
   images?: MessageImage[],
 ): void {
-  pendingPrompts.set(projectId, { text, mode, ...(images && images.length > 0 ? { images } : {}) });
+  pendingPrompts.set(projectId, { text, ...(images && images.length > 0 ? { images } : {}) });
 }
 
 export function takePendingPrompt(projectId: string): PendingPrompt | undefined {
@@ -41,22 +39,9 @@ export function isProjectRunning(projectId: string): boolean {
 export interface ProjectRunOptions {
   projectId: string;
   text: string;
-  mode: PromptMode;
-  targetFids?: string[];
-  label?: string;
   images?: MessageImage[];
   onFinish?: (result: RunResult) => void;
 }
-
-const artifactProcessor: ArtifactProcessor = async (input) => {
-  return processArtifact({
-    text: input.text,
-    baseHtml: input.baseHtml,
-    mode: input.mode,
-    ...(input.targetFids === undefined ? {} : { targetFids: input.targetFids }),
-    ...(input.label === undefined ? {} : { label: input.label }),
-  });
-};
 
 /** One run per project: runner enforces the same guard; the UI store blocks parallel builds. */
 export async function startProjectRun(options: ProjectRunOptions): Promise<RunResult> {
@@ -70,7 +55,6 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
   useRunViewStore.getState().begin({
     projectId,
     text,
-    mode: options.mode,
     steps: [],
     streamText: "",
     reasoningText: "",
@@ -80,18 +64,15 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
 
   let result: RunResult = { ok: false, error: { code: "RUN_FAILED", message: "生成失败" } };
   try {
-    const tools = options.mode === "l2" ? [] : buildMcpAgentTools(await readMcpServers());
+    const tools = buildMcpAgentTools(await readMcpServers());
     result = await runAgent(
       {
         projectId,
         text,
-        mode: options.mode,
-        ...(options.targetFids === undefined ? {} : { targetFids: options.targetFids }),
-        ...(options.label === undefined ? {} : { label: options.label }),
         ...(options.images && options.images.length > 0 ? { images: options.images } : {}),
       },
       {
-        artifact: artifactProcessor,
+        project: { loadTemplate: loadProjectTemplate },
         tools,
         signal: controller.signal,
         onSteps: (steps) => useRunViewStore.getState().setSteps(projectId, steps),
@@ -118,6 +99,7 @@ export async function startProjectRun(options: ProjectRunOptions): Promise<RunRe
   }
 
   options.onFinish?.(result);
+  if (result.awaitingAnswer) return result;
   if (result.ok) void autoNameProject(projectId);
   if (!result.aborted) await drainProjectQueue(projectId);
   return result;
@@ -151,14 +133,13 @@ export async function queueProjectMessage(
 
 /** Pop the oldest queued message and run it after the current run has settled. */
 export async function drainProjectQueue(projectId: string): Promise<void> {
-  if (controllers.has(projectId)) return;
+  if (controllers.has(projectId) || (await getProject(projectId))?.clarification) return;
   const next = await dequeueMessage(projectId);
   if (!next) return;
   await removeQueued(next.id);
   await startProjectRun({
     projectId,
     text: next.text,
-    mode: "build",
     ...(next.images && next.images.length > 0 ? { images: next.images } : {}),
   });
 }

@@ -3,12 +3,7 @@ import { dirname, join, normalize, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
-// 纯函数包：不依赖 UI、数据库、Agent 运行时与任何宿主应用
-const PURE_PACKAGES = [
-  "packages/app-runtime/",
-  "packages/design-patch/",
-  "packages/connector-spec/",
-];
+const PURE_PACKAGES = ["packages/connector-spec/"];
 const PRESENTATION = /^(?:react(?:-dom)?(?:\/|$)|zustand$|dexie$)/;
 const OWNER_RE = /^((?:apps|workers|packages)\/[^/]+)\//;
 
@@ -24,44 +19,40 @@ function escapesOwner(file, specifier) {
   return target !== owner && !target.startsWith(`${owner}/`);
 }
 
-// Seeds are repository data assets, not a package entry: the studio imports the
-// templates with Vite's `?raw` so they stay bundled as literal single-file HTML.
-function isSeedRawAssetImport(file, specifier) {
-  if (!file.startsWith("apps/studio/") || !specifier.startsWith(".")) return false;
-  const [pathname, query = ""] = specifier.split("?");
-  if (!pathname?.endsWith(".html")) return false;
-  if (!query.split("&").includes("raw")) return false;
-  const target = normalize(join(dirname(file), pathname)).replaceAll("\\", "/");
-  return target.startsWith("seeds/");
-}
-
 export function dependencyViolation(file, specifier) {
-  if (isSeedRawAssetImport(file, specifier)) return undefined;
+  const template = /^(templates\/(frontend|fullstack)\/packages\/(web|ui|api|contracts))\/src\//.exec(file);
+  if (template) {
+    const [, owner, kind, pkg] = template;
+    const target = normalize(join(dirname(file), specifier)).replaceAll("\\", "/");
+    if (specifier.startsWith(".") && !target.startsWith(`${owner}/`)) return "Use a public workspace entry";
+    if (specifier.startsWith("@app/")) {
+      if (pkg === "web" && specifier === "@app/ui") return;
+      if (kind === "fullstack" && ["web", "api"].includes(pkg) && specifier === "@app/contracts") return;
+      return "Invalid generated package dependency";
+    }
+    if (["contracts", "api"].includes(pkg) && PRESENTATION.test(specifier)) return "Keep API and contracts UI-free";
+  }
   if (escapesOwner(file, specifier))
     return "Import the package public entry instead of reaching into another package by relative path";
 
   if (file.startsWith("packages/agent-loop/")) {
-    if (/^@atoms\/(?:app-runtime|design-patch|connector-spec)/.test(specifier))
-      return "The vendored SDK must not depend on product packages";
-    if (/(?:^|\/)(?:apps|workers)\//.test(specifier) || /^@atoms\/(?:studio|publish|mcp-demo)/.test(specifier))
-      return "The vendored SDK must not depend on hosts";
+    if (/^@atoms\//.test(specifier)) return "The vendored SDK must not depend on product packages";
+    if (/(?:^|\/)(?:apps|workers)\//.test(specifier)) return "The vendored SDK must not depend on hosts";
   }
 
   if (PURE_PACKAGES.some((prefix) => file.startsWith(prefix))) {
     if (PRESENTATION.test(specifier))
-      return "Engine packages must remain free of UI and database dependencies";
-    if (/^@atoms\/agent-loop/.test(specifier))
-      return "Engine packages must not depend on the Agent runtime";
-    if (/(?:^|\/)(?:apps|workers)\//.test(specifier) || /^@atoms\/(?:studio|publish|mcp-demo)/.test(specifier))
-      return "Engine packages must not depend on hosts";
+      return "Pure packages must remain free of UI and database dependencies";
+    if (/^@atoms\//.test(specifier))
+      return "Pure packages must not depend on other Atoms packages";
+    if (/(?:^|\/)(?:apps|workers)\//.test(specifier))
+      return "Pure packages must not depend on hosts";
   }
 
   if (file.startsWith("workers/")) {
     if (PRESENTATION.test(specifier)) return "Workers must not depend on UI or browser databases";
-    if (/^@atoms\/(?:studio|agent-loop)/.test(specifier) || /(?:^|\/)apps\//.test(specifier))
-      return "Workers must not depend on the Studio app or the Agent runtime";
-    if (specifier === "@atoms/app-runtime" || /^@atoms\/app-runtime\/src\//.test(specifier))
-      return "Workers may only import the DOM-free subpaths (@atoms/app-runtime/engine, /protocol)";
+    if (/^@atoms\/(?:studio|agent-loop|connector-spec)/.test(specifier) || /(?:^|\/)apps\//.test(specifier))
+      return "Workers must not depend on the Studio app, the Agent runtime or connector UI";
   }
 
   if (file.startsWith("apps/studio/")) {
@@ -69,8 +60,6 @@ export function dependencyViolation(file, specifier) {
       return "The Studio app must reach the services over HTTP, not by importing Worker sources";
   }
 }
-
-const ENGINE_GLOBALS = /\b(?:document|window|localStorage|sessionStorage|postMessage|indexedDB)\b/;
 
 function sourceFiles(directory) {
   if (!existsSync(directory)) return [];
@@ -86,24 +75,9 @@ function sourceFiles(directory) {
 
 export function checkArchitecture(root = process.cwd()) {
   const violations = [];
+  const files = ["packages", "apps", "workers", "templates"].flatMap((directory) => sourceFiles(join(root, directory)));
   const graph = new Map();
 
-  const engineDir = join(root, "packages/app-runtime/src/engine");
-  for (const absolute of sourceFiles(engineDir)) {
-    const file = relative(root, absolute).replaceAll("\\", "/");
-    const source = readFileSync(absolute, "utf8");
-    const stripped = source
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\/\/.*$/gm, "")
-      .replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
-    const hit = ENGINE_GLOBALS.exec(stripped);
-    if (hit)
-      violations.push(
-        `${file}: the engine subpath must stay DOM-free (found "${hit[0]}"); keep browser shims in the package root`,
-      );
-  }
-
-  const files = ["packages", "apps", "workers"].flatMap((directory) => sourceFiles(join(root, directory)));
   for (const absolute of files) {
     const file = relative(root, absolute).replaceAll("\\", "/");
     const source = ts.createSourceFile(absolute, readFileSync(absolute, "utf8"), ts.ScriptTarget.Latest, true);

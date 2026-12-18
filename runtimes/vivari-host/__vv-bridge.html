@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Vivari bridge</title>
+<script type="module">
+  import config from '/config.mjs';
+  const ide = new URLSearchParams(location.search).get('ide');
+  if (location.origin === config.preview && ide && URL.canParse(ide) && new URL(ide).origin === ide && ide !== config.studio && ide !== location.origin) {
+    const sw = navigator.serviceWorker;
+    await sw.register('/sw.js', {scope:'/'});
+    const registration = await sw.ready;
+    addEventListener('message', event => {
+      if (event.origin !== ide || event.source !== parent || event.data?.type !== 'vv-connect' || event.ports.length !== 1) return;
+      registration.active?.postMessage({type:'vv-connect'}, [event.ports[0]]);
+    });
+    sw.addEventListener('message', event => {
+      if (event.data?.type === 'vv-need-connect') parent.postMessage({type:'vv-need-connect'}, ide);
+    });
+    parent.postMessage({type:'vv-bridge-ready'}, ide);
+  }
+</script>

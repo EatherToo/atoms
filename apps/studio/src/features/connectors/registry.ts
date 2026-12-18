@@ -198,7 +198,7 @@ export const PLANNED_CONNECTORS: readonly PlannedConnector[] = [
     id: "planned.github",
     name: "GitHub 同步",
     subtitle: "GitHub Sync",
-    description: "把生成的单文件应用导出为仓库并同步。",
+    description: "把生成的应用工程导出为仓库并同步。",
     icon: "github",
     planned: true,
   },

@@ -10,7 +10,6 @@ export interface StreamingToolCall {
 export interface ActiveRunView {
   projectId: string;
   text: string;
-  mode: string;
   steps: Step[];
   streamText: string;
   reasoningText: string;

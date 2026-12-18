@@ -50,16 +50,16 @@ describe("rate limit helper", () => {
   it("uses a Rate Limiting binding and passes the key through", async () => {
     const calls: string[] = [];
     const env = testEnv({
-      RL_APP_WRITE: {
+      RL_PUBLISH: {
         limit: async (options: { key: string }) => {
           calls.push(options.key);
           return { success: calls.length <= 2 };
         },
       },
     });
-    expect(await check(env, "app-write", "slug:items:ip")).toBe(true);
-    expect(await check(env, "app-write", "slug:items:ip")).toBe(true);
-    expect(await check(env, "app-write", "slug:items:ip")).toBe(false);
+    expect(await check(env, "publish", "slug:items:ip")).toBe(true);
+    expect(await check(env, "publish", "slug:items:ip")).toBe(true);
+    expect(await check(env, "publish", "slug:items:ip")).toBe(false);
     expect(calls).toEqual(["slug:items:ip", "slug:items:ip", "slug:items:ip"]);
   });
 

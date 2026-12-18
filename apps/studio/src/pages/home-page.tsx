@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowUp, ChevronDown, Loader2, Plus, X } from "lucide-react";
+import { ArrowUp, Loader2, Plus, X } from "lucide-react";
 import { relativeTime, UNTITLED_PROJECT_NAME } from "../lib/format";
 import {
   IMAGE_ACCEPT,
@@ -58,7 +57,6 @@ export function HomePage() {
   const projects = useLiveQuery(() => listProjects(), []) ?? [];
   const ui = useLiveQuery(() => readUiSettings(), []);
   const [text, setText] = useState("");
-  const [mode, setMode] = useState<"build" | "plan">("build");
   const [submitting, setSubmitting] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [pendingImages, setPendingImages] = useState<MessageImage[]>([]);
@@ -112,7 +110,7 @@ export function HomePage() {
     setSubmitting(true);
     try {
       const project = await createProject({ name: UNTITLED_PROJECT_NAME, accent: accentFor(prompt) });
-      setPendingPrompt(project.id, prompt, mode, pendingImages);
+      setPendingPrompt(project.id, prompt, pendingImages);
       navigate(`/p/${project.id}`);
     } catch (error) {
       useUiStore.getState().pushToast({ message: error instanceof Error ? error.message : "创建项目失败" });
@@ -223,39 +221,6 @@ export function HomePage() {
             <Plus size={16} strokeWidth={1.75} />
           </button>
           <div className="flex items-center gap-2">
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <button
-                  type="button"
-                  className="inline-flex h-8 items-center gap-1 rounded-button px-2 text-[12.5px] text-ink-2 hover:bg-line-soft"
-                >
-                  {mode === "build" ? "标准构建" : "仅规划"}
-                  <ChevronDown size={13} strokeWidth={1.75} />
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  align="end"
-                  sideOffset={6}
-                  className="z-50 min-w-[130px] rounded-card border border-line bg-panel p-1 shadow-dialog"
-                >
-                  {(
-                    [
-                      ["build", "标准构建"],
-                      ["plan", "仅规划"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <DropdownMenu.Item
-                      key={value}
-                      onSelect={() => setMode(value)}
-                      className="cursor-pointer rounded-button px-3 py-1.5 text-[12.5px] outline-none data-[highlighted]:bg-line-soft"
-                    >
-                      {label}
-                    </DropdownMenu.Item>
-                  ))}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
             <button
               type="button"
               onClick={() => void submit()}

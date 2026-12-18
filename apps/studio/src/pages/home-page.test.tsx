@@ -55,7 +55,7 @@ describe("HomePage composer", () => {
     const projects = await listProjects();
     expect(projects).toHaveLength(1);
     expect(projects[0]?.name).toBe("未命名应用");
-    expect(takePendingPrompt(projects[0]!.id)).toEqual({ text: "做一个周末市集摊位预约页", mode: "build" });
+    expect(takePendingPrompt(projects[0]!.id)).toEqual({ text: "做一个周末市集摊位预约页" });
   });
 
   it("does not send on Shift+Enter and respects IME composition", async () => {

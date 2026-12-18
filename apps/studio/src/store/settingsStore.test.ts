@@ -28,8 +28,8 @@ beforeEach(async () => {
 
 describe("readSetting / writeSetting", () => {
   it("round-trips a value", async () => {
-    await writeSetting("ui", { sidebarCollapsed: true, chatWidth: 360, deviceMode: "mobile", connectorsDismissed: false });
-    expect(await readSetting("ui")).toMatchObject({ sidebarCollapsed: true, deviceMode: "mobile" });
+    await writeSetting("ui", { sidebarCollapsed: true, chatWidth: 360, connectorsDismissed: false });
+    expect(await readSetting("ui")).toMatchObject({ sidebarCollapsed: true, chatWidth: 360 });
   });
 
   it("returns undefined for an unset key", async () => {

@@ -2,6 +2,14 @@
 
 本文件适用于整个仓库。先检查工作区和相关模块，再修改；不要凭旧对话中的路径猜测当前实现。
 
+## 工程生成链路
+
+项目只有一条工程生成链路：源码是不可变 `ProjectSnapshot`，版本字段是 `sourceRevision`；Agent 用工程工具编辑 `frontend` / `fullstack` 模板；Vivari 在独立来源预览；发布时浏览器内生产构建，再把预构建产物上传到 `/v1/prebuilt/releases`，部署到 Pages / Worker / D1。
+
+当前实现与模块依赖以 [技术方案索引](./docs/技术方案/README.md) 为准。两套生成工程在 `templates/{frontend,fullstack}/`，各自独立 workspace 和锁文件；独立浏览器运行时在 `runtimes/vivari-host/`。不要为模板增加指向 Atoms 主仓库或宿主源码的依赖。单文件 HTML、Design、`atoms.db`、旧模板/种子和旧发布 API 已删除，不要再引入兼容分支。
+
+工程模板由 Agent 用 `init_project` 决定，不提供用户模板选择器；需求模糊时先调用 `ask_user` 并持久化问题。
+
 ## 技术栈
 
 版本以 `pnpm-lock.yaml` 为准；下表写主版本，升级需同步本表。
@@ -14,26 +22,25 @@
 | 构建 | Vite 7 + `@vitejs/plugin-react`（studio）；tsup（`@atoms/agent-loop` 产 ESM + d.ts 到 `dist`）；其余 package 纯 TS 源码直出（exports 指向 `src/*.ts`） |
 | 本地持久化 | Dexie 4 + dexie-react-hooks（组件只用只读 `useLiveQuery`，写操作一律经 `store/*`） |
 | Agent 运行时 | `@atoms/agent-loop`（vendored）；Provider 覆盖 OpenAI Chat Completions / Responses / Anthropic 三协议；SDK 自带依赖 `@modelcontextprotocol/client`、`acorn`、`ajv`、`yaml` |
-| 解析 | parse5 7（HTML 源位置切片，**不用正则扫全文**）、css-tree 3（CSS 解析与改写） |
-| 服务端 | Cloudflare Workers + Hono 4、Workers Static Assets（SPA fallback）、D1（SQLite JSON 函数）、Rate Limiting binding（降级 Cache API）、wrangler 4 |
-| 测试 | vitest 5（仓库根统一 `vitest run`）、`@testing-library/react` + jsdom（组件）、`fake-indexeddb`（SDK 浏览器侧测试）、`node scripts/check-architecture.mjs`（分层边界）、Playwright E2E（`pnpm test:e2e`） |
-| 部署 | 全 Cloudflare：3 个 Worker（studio / publish + D1 / mcp-demo）+ 1 个 D1；无 Docker、无服务端 LLM 代理、无 Node 服务 |
+| 服务端 | Cloudflare Workers + Hono 4、Workers Static Assets（SPA fallback）、D1、Rate Limiting binding（降级 Cache API）、wrangler 4 |
+| 测试 | vitest 5（仓库根统一 `vitest run`）、`@testing-library/react` + jsdom（组件）、`fake-indexeddb`（SDK 浏览器侧测试）、`node scripts/check-architecture.mjs`（分层边界） |
+| 部署 | Cloudflare：Studio、publish、mcp-demo 三个平台 Worker；publish 带平台 D1。工程全栈另按应用创建 Pages / Worker / D1。无 Docker、无服务端 LLM 代理 |
+| 工程模板 | 独立 pnpm workspace（Node ≥22.12、pnpm 10.26.0、Vite 7、React 19、TypeScript 5.9、Zustand 5、Radix UI、Tailwind CSS 4）；仅全栈模板增加 Hono 4 + Wrangler 4 + Cloudflare Worker/D1 |
+| 工程预览与发布 | `@vivari/core@1.14.1` 独立宿主；浏览器内 Vite 构建，预构建产物上传给 publish Worker，再部署到 Pages / Worker / D1。没有云端构建容器、Worker for Platforms 网关或共享应用后端 |
 
-**选型纪律**：不引入第二套 UI 框架、状态库、路由、构建器、CSS 方案或数据库访问层；不引入第二套聊天框架或 headless 组件库；新增依赖前先确认它不与既有能力重叠（例如不再引 ORM / 查询封装 / 第二个 IndexedDB 封装）。模板 HTML 用 `?raw` import，不走构建插件；Studio 以相对路径 `?raw` 导入 `seeds/**/*.html` 属于数据资产导入，架构检查仅对这一模式放行。生成产物本身**零依赖**（单文件 HTML + CSS + JS），不要给产物引入框架或运行时。
+**选型纪律**：不引入第二套 UI 框架、状态库、路由、构建器、CSS 方案或数据库访问层；不引入第二套聊天框架或 headless 组件库；新增依赖前先确认它不与既有能力重叠。工程模板用 `import.meta.glob(..., { query: "?raw" })` 读取，不走构建插件；模板只使用自身 package.json 和锁文件声明的依赖，不让生成工程引用 Atoms 内部实现。
 
 ## UI 组件约定
 
 - **聊天与 Composer 用 `@assistant-ui/react` primitives**：`AssistantRuntimeProvider` + `useExternalStoreRuntime` 驱动 `ThreadPrimitive` / `ComposerPrimitive` / `AttachmentPrimitive`，Markdown 走 `@assistant-ui/react-markdown` 的 `MarkdownTextPrimitive`。不手写消息列表、滚动跟随、输入框、附件条与停止/发送按钮。
 - **运行时只做投影**：Dexie 消息、agent-loop 流式增量与队列状态经 `message-adapter`（`Message` → `ThreadMessageLike`）喂给 `useExternalStoreRuntime`；**不把权威会话 / 文件 / 队列状态搬进 assistant-ui 自己的 store，也不另建镜像**。步骤卡、执行时间线等自定义内容挂在 `metadata.custom` 上，由自定义消息组件渲染。
-- **弹层与控件用 Radix primitives**：Dialog（Connectors / Model / Publish / 用量等弹层）、DropdownMenu（项目菜单、版本历史、`…` 菜单）、Popover、Select（模型 / 页面选择）、Switch、Tabs（Preview / Code）、Tooltip。按命名空间引入（`import * as Dialog from "@radix-ui/react-dialog"`）。焦点循环、Esc 关闭、键盘可达与 aria 交给 Radix，**不用 `<div>` 模拟弹层/菜单**；`11-工作台界面与交互规格.md` 的 Esc 顺序（关面板 → 退出 Design → 关弹层）在 Radix 的 `onOpenChange` 之上串接。
-- **样式仍归本仓库**：Radix / assistant-ui 只提供行为与无障碍，视觉按 `11` §视觉规范的 tokens 与 Tailwind v4 实现，不引入它们的默认主题样式。
+- **弹层与控件用 Radix primitives**：Dialog（Connectors / Model / Publish / 用量等弹层）、DropdownMenu（项目菜单、版本历史、`…` 菜单）、Popover、Select、Switch、Tabs（Preview / Code）、Tooltip。按命名空间引入（`import * as Dialog from "@radix-ui/react-dialog"`）。焦点循环、Esc 关闭、键盘可达与 aria 交给 Radix，**不用 `<div>` 模拟弹层/菜单**。
+- **样式仍归本仓库**：Radix / assistant-ui 只提供行为与无障碍，视觉按工作台组件现有 tokens 与 Tailwind v4 实现，不引入它们的默认主题样式。
 
 ## 文档基线
 
-- **实现以 `docs/技术方案/`（00–13）为准**；`docs/技术方案.md`（v1.1）只作历史参考，冲突时以拆分版为准。
-- 基线 = v1.1 + **P0 修订 R1–R7**（`00-方案评审.md` §2），必须实现。
-- **P1（R8–R18）与 P2（R19–R26）已搁置**：不实现，也不顺手"顺手修掉"。需要时按 `00-方案评审.md` §4 恢复并同步文档。
-- 改动跨模块契约（`01-总览.md` §8 索引表中的任何一项）时，同步更新对应模块文档、本文件与 `scripts/check-architecture.mjs`。
+- 当前实现与模块依赖以 [技术方案索引](./docs/技术方案/README.md) 及其 `01`–`09` 模块文档为准。旧方案文档只存在于 git 历史，不再作为实现依据。
+- 改动跨模块契约时，同步更新对应模块文档、本文件与 `scripts/check-architecture.mjs`。
 
 ## 工作约束
 
@@ -50,46 +57,41 @@
 
 | 目录 | 职责 |
 | --- | --- |
-| `apps/studio/src/` | 工作台 SPA：页面、交互、Agent 编排、预览宿主、发布客户端 |
+| `apps/studio/src/` | 工作台 SPA：页面、交互、Agent 编排、预览、构建与发布客户端 |
 | `packages/agent-loop/src/` | vendored 通用会话、模型协议、工具调度、Journal、上下文与平台宿主（不认识 Atoms 产品） |
-| `packages/app-runtime/src/` | `atoms.db` 共用纯引擎（`engine/`）、三端 shim、`compose*Html`、桥消息与 CSP 常量（`protocol.ts`） |
-| `packages/design-patch/src/` | parse5 + css-tree 纯函数：fid 扫描/补齐、`element-map`、L1 patch、patch 协议应用、L2 校验、元信息提取 |
 | `packages/connector-spec/src/` | Connector 类型、配置字段与校验；内置实现不在这里 |
-| `workers/publish/` | Hono + D1：发布管理、公开页 `/s/:slug`、应用数据后端、Discover、限流配额 |
+| `workers/publish/` | Hono + D1：`/v1/prebuilt/*` 预构建发布、Cloudflare 部署驱动、限流配额 |
+| `templates/` `runtimes/vivari-host/` | 可独立导出的双模板与隔离 Vivari 预览宿主；有各自锁文件，不属于根 workspace |
 | `workers/mcp-demo/` | 演示 MCP Server（只读工具 + CORS），无状态无 DB |
-| `seeds/` `scripts/` | 模板与 Discover 种子 HTML；`seed.mjs` / `deploy.mjs` / 架构检查 |
+| `scripts/` | `deploy.mjs`、架构检查与模板/架构测试 |
 
-依赖从页面/Worker 向引擎包向下：`apps/studio` → `@atoms/*`；`workers/publish` → `@atoms/app-runtime/engine` 与 `/protocol`。**跨包只用公共入口**，不引用别包的 `src/` 或 `dist/`。Worker 不得引入 DOM 相关子路径（`@atoms/app-runtime` 根入口），`engine/` 内不得出现 `document` / `window` / `localStorage` 等浏览器全局（架构检查会拦截）。
+依赖：`apps/studio` → `@atoms/agent-loop` 与 `@atoms/connector-spec`。`workers/*` 不依赖任何 `@atoms/*` workspace 包。**跨包只用公共入口**，不引用别包的 `src/` 或 `dist/`；Studio 不能 import Worker，Worker 不能 import Studio、Agent 或 Connector 包。
 
 ## 模块归属
 
-- Studio `agent/`：系统提示词、Session 编排、产物管线（提取/校验/后处理/manifest 规范化）、patch 应用、Provider 工厂、阶段映射、用量。业务 prompt 与 HTML 校验属于这里，不进 SDK。
-- Studio `bridge/`：`previewHost`（postMessage 收发与 `db:req` 处理）、`designBridge`、`consoleStore`。宿主只接受 `event.source === iframe.contentWindow` 的消息并校验负载。
+- Studio `agent/`：工程提示词、Session 编排、Project tools、Provider 工厂、阶段、用量、任务命名。`agent/runner.ts` 接入原有会话，不新建模型循环。
+- Studio `agent/project-tools.ts`：工程模板决策、`ask_user`、多文件编辑；写入权限为“除 node_modules / dist / .git / pnpm-lock.yaml 外全部允许”。工程版本在 `store/project-snapshot.ts`。
 - Studio `store/`：Dexie schema 与各领域 store；组件不直接调 Dexie（只读钩子 `useLiveQuery` 除外）。
-- Studio `features/`：`home` / `workspace` / `preview` / `design` / `code` / `connectors` / `publish` / `templates`，各自拥有自己的组件与 hooks。
-- `packages/app-runtime`：`engine/` 是三端语义基准（`query` / `validate` / `unique` / `valueKey` / `limits`），预览宿主、导出 shim 与 Worker 复用同一份；根入口的浏览器 shim 与 `compose*Html` 只做注入，不改产物其它字节。
-- `workers/publish`：`routes/{releases,public,discover,appDb}` 与 `lib/{slug,validate,cors,manifest,backend,rate,query,owner,cache}`；鉴权、限流、配额与 D1 访问都在 Worker 侧闭环。
-- 当前 `apps/studio`、`workers/*`、`packages/{app-runtime,design-patch,connector-spec}` 只有骨架占位入口，实现按对应模块文档补齐；`seeds/` 与 `scripts/seed.mjs`、`scripts/deploy.mjs` 同为骨架。
+- Studio `features/`：`workspace` / `preview` / `code` / `connectors` / `publish`；没有 design 或 templates 页面。
+- Studio `pages/`：Home、Projects、Workspace、FullPreview。
+- `workers/publish`：`routes/prebuilt.ts` 与 `lib/{errors,owner,slug,rate,cors,prebuilt-deployment,cloudflare-deploy}`；鉴权、限流、预构建上传与 D1 访问都在 Worker 侧。
 
 ## 必须保持的业务边界
 
-- **LLM 接入**：用户自填 API URL + Key + Model，浏览器直连；无服务端模型代理。API Key 只存本机 IndexedDB（`settings.model`），**永不**进入 `messages`、`versions`、`appData`、发布 HTML、导出文件、项目导出 JSON、日志或报告。
-- **产物**：单文件 HTML（内联 CSS/JS）≤ 48KB；发布打包后 ≤ 64KB。生成应用禁止 `fetch` / `XHR` / `WebSocket` / `EventSource`，数据只经 `atoms.db`。Studio 预览额外提供宿主桥 `atoms.ai.chat(messages)`（宿主代调 `settings.model`，Key 不进 iframe；发布/导出产物没有该接口，生成代码必须回退）。
-- **沙箱**：预览 `iframe sandbox="allow-scripts allow-forms allow-modals allow-popups"`，**不含** `allow-same-origin`，CSP `connect-src 'none'`；发布页 CSP 仅 `connect-src 'self'`。
-- **三端一致**：预览（IndexedDB）/ 发布（D1）/ 导出（localStorage）共用同一套纯函数；云端 `where` 下推 SQL、`count` 用 `COUNT(*)`，**业务字段排序不下推**（取过滤后的行后内存排序，R3）。
-- **名称与原子操作**：集合名 `COLLECTION_RE = /^[a-z][a-z0-9_]{0,31}$/`；字段名 `FIELD_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/`，保留字段 `{id, createdAt, updatedAt}`（R2）。`$inc` 条件必须写成 `json_type(...) IS NULL OR json_type(...) IN ('null','integer','real')`，并区分「字段类型不可增减」与「低于最小值」。
-- **发布鉴权**：所有 `PUT` / `DELETE` 带 `X-Atoms-Publish-Key`；已存在 slug 的 `PUT` 与所有 `DELETE` 另带 `X-Atoms-Owner-Token`；种子走 `X-Seed-Token`（= `ADMIN_TOKEN`）独立通道（R1 / R6）。
-- **限流**：Rate Limiting binding（发布管理写 30 次/分/IP、应用数据写 60 次/分/IP/应用、读 240 次/分/IP/应用）；binding 不可用时降级 Cache API 固定窗口，**不建 `app_rate` 表**（R3 / R4）。
-- **缓存**：`GET /s/:slug` 为 `max-age=60, must-revalidate` + `ETag: "v{version}"`；manifest 不缓存；`/s/:slug/api/db/*` 全部 `no-store`（R5）。
-- **响应与错误码**：统一 `{ok:true,data}` / `{ok:false,error:{code,message}}`。应用侧 `DB_VALIDATION · DB_UNIQUE · DB_LIMIT · DB_RATE_LIMITED · DB_NETWORK · DB_TIMEOUT`；发布侧 `INVALID_SLUG · SLUG_TAKEN · HTML_TOO_LARGE · INVALID_HTML · FORBIDDEN · NOT_FOUND · RATE_LIMITED · MANIFEST_INVALID · SEED_DATA_INVALID`。
-- **修改链路**：修改轮优先 `<atoms-patch>` 定点替换，整文件输出为兜底（R7 / D10）；L1 确定性补丁不调模型、不产生 token。
-- **版本与发布语义**：任何改变 HTML 的操作都产生新版本（上限 20，恢复旧版本也是新版本）；`draftVersion` 与 `publishedVersion` 独立；**只有用户显式 Publish / Update 才改变线上**；Update 只换 HTML / manifest / version，**不动线上数据**（`resetData` 与取消发布才重建 / 删除）。
+- **LLM 接入**：用户自填 API URL + Key + Model，浏览器直连；无服务端模型代理。API Key 只存本机 IndexedDB（`settings.model`），**永不**进入 `messages`、工程快照、导出文件、日志或报告。
+- **工程产物**：源快照和导出是完整工程。纯前端可只用本机数据，全栈通过 Hono API 与项目绑定。Agent 可修改除 node_modules、dist、.git 目录与 pnpm-lock.yaml 外的项目文件；路径安全与 5 MiB / 500 文件上限仍强制。
+- **工程预览沙箱**：Studio、Vivari 宿主与应用预览必须是不同来源；预览页的 `allow-same-origin` 仅在自己的独立来源内，绝不允许与 Studio 同源。宿主与预览输出 `Cross-Origin-Opener-Policy`、`Cross-Origin-Embedder-Policy`；为 Vite 模块识别保留同源 `Referrer-Policy`，不用 `no-referrer`。预览中间件与 `/preview/5173/` 前缀是 Vivari 必需协议，升级 SDK 重跑真实冒烟。
+- **发布鉴权**：`/v1/prebuilt/*` 要 `X-Atoms-Publish-Key`；已有站点要 `X-Atoms-Owner-Token`；POST/rollback 要 `Idempotency-Key` 或 `expectedGeneration`。首次发布返回一次 `ownerToken`。这不是账号体系。
+- **限流与缓存**：预构建写限流 30 次/分（`RL_PUBLISH`），binding 不可用时降级 Cache API / 内存；发布路由 `Cache-Control: no-store`。
+- **版本与发布**：`sourceRevision` 是唯一源码版本；恢复也会生成新 revision；**只有用户显式 Publish / Update 才改变线上**。工程发布以同一源码快照在浏览器内构建纯前端或全栈资源。当前迁移直接提交到应用 D1，没有兼容审查。不要自动发布预览或 `ask_user` 的回复。
 - **时间**：统一 ISO 8601 字符串，云端由服务端时钟生成。
-- **诚实边界**：发布页与数据 API 公开可读写、无登录鉴权（设计前提），只有集合白名单、字段/体积/条数上限、唯一约束、原子条件更新与限流；不要存放敏感数据，也不要在文档或报告里把它描述成有权限体系。
+- **诚实边界**：全栈模板的 Hono API 与 D1 公开可读写、无登录鉴权；不要存放敏感数据，也不要在文档或报告里把它描述成有权限体系。
 
 ## 测试与 TDD
 
-**范围**：所有不含 JSX / 样式的代码 —— `packages/*`、`workers/*`、`scripts/*`，以及 `apps/studio/src/` 下的 `agent/`、`bridge/`、`store/`、`lib/`。`features/`、`pages/` 等 UI 组件不强制 TDD。
+**范围**：所有不含 JSX / 样式的代码 —— `packages/*`、`workers/*`、`scripts/*`，以及 `apps/studio/src/` 下的 `agent/`、`store/`、`lib/`。`features/`、`pages/` 等 UI 组件不强制 TDD。
+
+工程链路还包含独立模板单测（`templates/*` 在自己的 workspace 内执行）与 `runtimes/vivari-host/*.test.mjs`。根 `pnpm check` 已包含宿主的单测；真实 Chrome 冒烟和带网络安装的测试单独运行，不当作离线单测结果。改变模板依赖、锁文件、Vivari 版本、预览前缀或响应策略时先加失败断言再修复，真实浏览器失败必须保留证据。
 
 **流程（红 → 绿 → 重构）**：
 
@@ -103,7 +105,6 @@
 - 纯移动 / 提取 / 重命名 / 改签名不写新测试，用既有测试证明行为不变。
 - 断言行为，不断言私有实现细节；不用 `toMatchSnapshot` 代替显式断言；一个测试只验证一件事。
 - 契约变更（错误码、字段名、API 形状、版本语义）必须先改测试，再改实现与文档。
-- **三端对拍**：`atoms.db` 的预览 / 发布 / 导出三条路径共用同一组用例；Worker 的 `where` 下推 SQL 与 engine 的内存 `applyQuery` 必须对拍一致（业务字段排序不下推）。
 - 边界规则（`scripts/check-architecture.mjs`）本身也走 TDD：新增禁止项先在 `scripts/architecture.test.ts` 写失败断言。
 - 测试不依赖网络、真实模型或付费凭据；需要模型行为时用协议夹具，需要 IndexedDB 时用 `fake-indexeddb`。
 
@@ -120,13 +121,14 @@ npx wrangler d1 create atoms-db                          # 首次：把返回的
 npx wrangler d1 migrations apply atoms-db --local        # 本地
 npx wrangler d1 migrations apply atoms-db --remote       # 线上
 npx wrangler secret put PUBLISH_KEY                      # 值由用户提供，交互式输入
-npx wrangler secret put ADMIN_TOKEN
+npx wrangler secret put CF_DEPLOY_TOKEN
 npx wrangler secret list
 npx wrangler deploy
 ```
 
 - 完整部署顺序走 `pnpm deploy`（`scripts/deploy.mjs`：remote migrate → publish → mcp-demo → studio 构建 → studio，失败即停）；单步调试或补建资源时直接用 `npx wrangler`。
-- 首次部署前置：`d1 create` → 填 `database_id` → 设 `PUBLISH_KEY` / `ADMIN_TOKEN` → 设 `STUDIO_ORIGIN` → `pnpm deploy` → 写 studio 的 `VITE_PUBLISH_URL` / `VITE_MCP_DEMO_URL` 并重新构建部署 → `pnpm seed`。
+- `pnpm deploy` 只覆盖平台基础资源（publish、mcp-demo、Studio）。Vivari 的 `atoms-vivari-host` / `atoms-vivari-preview` Pages 需另行构建部署；每应用的 Pages / Worker / D1 由 `/v1/prebuilt/releases` 在发布时创建。
+- 首次部署前置：`d1 create` → 填 `database_id` → 设 `PUBLISH_KEY` / `CF_DEPLOY_TOKEN` → 设 `STUDIO_ORIGIN`、`CF_ACCOUNT_ID`、`CF_WORKERS_SUBDOMAIN` → `pnpm deploy` → 写 studio 的 `VITE_PUBLISH_URL` / `VITE_MCP_DEMO_URL` 并重新构建部署。
 - **部署前先让 `pnpm check` 通过**（至少 typecheck + 相关测试），不部署未验证的代码。
 - **可以直接做**：建 D1 库、应用迁移、部署 / 更新 Worker、列 secret、调整 `wrangler.jsonc` 的绑定与变量。
 - **必须先向用户确认**：删除 D1 库或 Worker、`secret delete`、覆盖已有线上 secret、任何 `--force`、清空线上数据、`wrangler d1 execute` 的写操作（迁移除外）。
@@ -145,9 +147,9 @@ pnpm check
 
 `pnpm check` = 架构边界 → 构建 → 类型 → 单元测试。仅做小范围改动时先跑相关测试；跨模块或结构改动需要完整检查。`@atoms/agent-loop` 由 tsup 产出 `dist`（导出指向 `dist/*.js`），**typecheck / 运行前先 `pnpm --filter @atoms/agent-loop build`**；tsup 会清空 `dist`，不要同时构建 SDK 与依赖它的测试。
 
-- 本地端口固定：studio `5173`、publish `8787`、mcp-demo `8788`；共享端口的专项顺序执行。
+- 本地端口固定：studio `5173`、publish `8787`、mcp-demo `8788`；工程预览宿主 `5190`、应用预览 `5191`，与 Studio 不同来源，不要共用端口。模板的开发服务器运行在 Vivari 虚拟地址 `127.0.0.1:5173`，不是主机端口。
 - 单元测试从仓库根 `vitest run` 跑（覆盖 `packages` / `workers` / `apps` / `scripts` 的 `*.test.ts`），纯函数优先。TDD 循环中先只跑目标文件：`pnpm exec vitest run <路径>`，确认红 → 绿后再跑全量。
-- **未验证的技术假设**（`00-方案评审.md` §6）：三协议浏览器直连流式、Session abort、MCP Streamable HTTP + 浏览器 fetch、D1 `json_set/json_extract/json_type`、opaque origin 下 postMessage 与 `getComputedStyle`、Rate Limiting binding 可用性。实现到相关模块时先做最小验证；不通过按文档降级（自写最小 Provider / fetch 层注入 `AbortSignal` / 自写 JSON-RPC 客户端 / 读-改-写 / 回退重挂 srcdoc / Cache API 计数），并把结论写回对应文档。
+- 仍需真实环境验证的边界见 [09 · 测试与运行](./docs/技术方案/09-测试与运行.md) 的已知边界；单元测试不替代真实 Cloudflare 部署、浏览器矩阵和付费模型回归。
 - 真实模型调用会计费：默认使用协议夹具，不主动扩大付费调用；如获授权，凭据按进程环境传入，**不要在命令、报告或源码中打印 Key**。
 - 不把模拟视口或桌面浏览器结果称为真实手机 / 低内存实机证据。
 

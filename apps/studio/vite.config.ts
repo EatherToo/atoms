@@ -33,5 +33,11 @@ function inlineCss(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), inlineCss()],
   build: { outDir: "dist" },
-  server: { port: 5173, strictPort: true },
+  server: {
+    port: 5173, strictPort: true,
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+    },
+  },
 });

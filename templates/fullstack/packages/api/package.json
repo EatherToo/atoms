@@ -1,0 +1,21 @@
+{
+  "name": "@app/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "hono": "4.13.27",
+    "@app/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1",
+    "@cloudflare/workers-types": "4.20260702.1"
+  },
+  "exports": {
+    "./preview": "./src/preview.ts"
+  }
+}

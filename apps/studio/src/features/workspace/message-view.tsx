@@ -5,8 +5,6 @@ import {
   Check,
   ChevronDown,
   Code2,
-  ExternalLink,
-  FileCode2,
   ListTree,
   Loader2,
   RefreshCw,
@@ -18,20 +16,20 @@ import {
 import { MessagePrimitive, type MessageState } from "@assistant-ui/react";
 import { MarkdownTextPrimitive } from "@assistant-ui/react-markdown";
 import type { Message, MessageError, Step, StepPhase } from "../../store/types";
-import { formatBytes, formatMs } from "../../lib/format";
+import { formatMs } from "../../lib/format";
 
 const PHASE_LABEL: Record<StepPhase, string> = {
   understand: "理解需求",
-  plan: "规划页面与数据",
-  write: "编写 HTML / CSS / JS",
-  verify: "校验与渲染预览",
+  plan: "规划工程",
+  write: "修改工程文件",
+  verify: "检查工程",
 };
 
 const PHASE_HINT: Record<StepPhase, string> = {
   understand: "正在理解你的目标、页面用途与约束条件…",
   plan: "正在规划页面结构、交互流程与数据模型…",
-  write: "正在编写单文件 index.html（HTML + CSS + JS）…",
-  verify: "正在校验 HTML、整理 manifest 并准备预览…",
+  write: "正在通过工程工具读取和修改源码…",
+  verify: "正在检查工程结果…",
 };
 
 const PHASE_ICON: Record<StepPhase, typeof Sparkles> = {
@@ -45,17 +43,6 @@ const PHASE_ORDER: StepPhase[] = ["understand", "plan", "write", "verify"];
 
 function MarkdownText() {
   return <MarkdownTextPrimitive className="atoms-markdown text-[13px] leading-[1.65] text-ink" />;
-}
-
-/** Hide the giant generated-code block from chat; the artifact card links to it instead. */
-export function stripArtifactMarkup(text: string): string {
-  const withoutHtml = text.replace(/```[^\n]*\r?\n([\s\S]*?)```/g, (match, body: string) => {
-    return /<html[\s>]|<!doctype html/i.test(body) ? "" : match;
-  });
-  return withoutHtml
-    .replace(/<atoms-patch>[\s\S]*?<\/atoms-patch>/gi, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 /** Old messages written before final-step persistence may still contain a running step. */
@@ -330,7 +317,6 @@ function ErrorCard({
   onOpenModel?: (() => void) | undefined;
 }) {
   const authLike = ["AUTH", "NOT_FOUND", "CORS_OR_NETWORK", "NO_MODEL", "BAD_REQUEST"].includes(error.code);
-  const artifactFailure = error.code.startsWith("ARTIFACT") || error.code === "VALIDATION_FAILED";
   return (
     <div className="atoms-rise rounded-card border border-danger/30 bg-gradient-to-b from-danger/[0.06] to-panel px-3.5 py-3 text-[12.5px] shadow-card">
       <div className="flex items-start gap-2.5">
@@ -343,11 +329,8 @@ function ErrorCard({
             <code className="rounded bg-danger/10 px-1.5 py-0.5 font-mono text-[10px] text-danger">{error.code}</code>
           </div>
           <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-ink-2">{error.message}</p>
-          {error.hint && !artifactFailure ? (
+          {error.hint ? (
             <p className="mt-1 text-[11.5px] leading-relaxed text-ink-3">{error.hint}</p>
-          ) : null}
-          {artifactFailure ? (
-            <p className="mt-1 text-[11.5px] text-ink-3">已自动重试 1 次 · 已保留上一版本</p>
           ) : null}
           <div className="mt-2.5 flex flex-wrap gap-2">
             {onRetry ? (
@@ -378,8 +361,6 @@ function ErrorCard({
 export interface MessageRowCallbacks {
   onRetry?: () => void;
   onOpenModel?: () => void;
-  onViewCode?: () => void;
-  onOpenPreview?: () => void;
 }
 
 /** Renders one assistant-ui message row, reading the authoritative Dexie message from metadata.custom. */
@@ -446,42 +427,6 @@ function ThreadMessageRowImpl({
         {raw?.error ? (
           <ErrorCard error={raw.error} onRetry={callbacks.onRetry} onOpenModel={callbacks.onOpenModel} />
         ) : null}
-        {raw?.artifact ? (
-          <div className="atoms-rise rounded-card border border-line bg-panel px-3 py-2.5 shadow-card transition hover:border-brand/30 hover:shadow-dialog">
-            <div className="flex items-center gap-2.5">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-button bg-brand-soft text-brand">
-                <FileCode2 size={16} strokeWidth={1.75} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5">
-                  <span className="text-[12px] font-medium">index.html</span>
-                  <span className="rounded bg-line-soft px-1.5 py-0.5 text-[10px] text-ink-3">
-                    v{raw.artifact.versionN}
-                  </span>
-                </span>
-                <span className="mt-0.5 block truncate text-[11px] text-ink-3">
-                  {raw.artifact.label} · {formatBytes(raw.artifact.bytes)}
-                </span>
-              </span>
-            </div>
-            <div className="mt-2 flex items-center gap-1 border-t border-line-soft pt-2">
-              <button
-                type="button"
-                onClick={callbacks.onViewCode}
-                className="flex-1 rounded-button px-2 py-1 text-[11.5px] text-ink-2 hover:bg-line-soft"
-              >
-                查看代码
-              </button>
-              <button
-                type="button"
-                onClick={callbacks.onOpenPreview}
-                className="flex flex-1 items-center justify-center gap-1 rounded-button px-2 py-1 text-[11.5px] text-ink-2 hover:bg-line-soft"
-              >
-                在新窗口打开 <ExternalLink size={11} strokeWidth={1.75} />
-              </button>
-            </div>
-          </div>
-        ) : null}
       </div>
     </div>
   );
@@ -512,42 +457,9 @@ export function StreamingTurn({ text }: { text: string }) {
       </div>
     );
   }
-  const codeStart = trimmed.search(/```|<atoms-patch>/i);
-  const prose = (codeStart === -1 ? trimmed : trimmed.slice(0, codeStart)).trim();
-  const codeStarted = codeStart !== -1;
   return (
-    <div className="space-y-2">
-      {prose ? (
-        <div className="max-h-28 overflow-hidden whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-ink-2">
-          {prose.length > 700 ? `…${prose.slice(-700)}` : prose}
-        </div>
-      ) : null}
-      {codeStarted ? (
-        <div className="overflow-hidden rounded-input border border-line bg-[#18181b] text-zinc-300">
-          <div className="flex items-center gap-2 border-b border-white/10 px-3 py-1.5 text-[10.5px] text-zinc-400">
-            <span className="flex gap-1" aria-hidden>
-              <span className="h-1.5 w-1.5 rounded-full bg-danger/80" />
-              <span className="h-1.5 w-1.5 rounded-full bg-warn/80" />
-              <span className="h-1.5 w-1.5 rounded-full bg-ok/80" />
-            </span>
-            <span>正在写入 index.html</span>
-            <span className="ml-auto tabular-nums">{trimmed.length.toLocaleString("zh-CN")} 字符</span>
-          </div>
-          <pre className="atoms-scroll max-h-[112px] overflow-hidden whitespace-pre-wrap break-all px-3 py-2 font-mono text-[10.5px] leading-[1.55] text-zinc-300">
-            {trimmed.slice(-520)}
-            <span className="atoms-caret" aria-hidden />
-          </pre>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1.5 text-[11px] text-ink-3">
-          <span className="atoms-dots flex items-center gap-0.5" aria-hidden>
-            <span className="h-1 w-1 rounded-full bg-ink-3" />
-            <span className="h-1 w-1 rounded-full bg-ink-3" />
-            <span className="h-1 w-1 rounded-full bg-ink-3" />
-          </span>
-          正在输出内容…
-        </div>
-      )}
+    <div className="max-h-28 overflow-hidden whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-ink-2">
+      {trimmed.length > 700 ? `…${trimmed.slice(-700)}` : trimmed}
     </div>
   );
 }

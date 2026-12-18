@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@atoms/app-runtime": "workspace:*",
+    "@noble/hashes": "2.5.1",
     "hono": "^4.6.0"
   },
   "devDependencies": {

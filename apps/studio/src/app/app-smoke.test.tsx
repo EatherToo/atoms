@@ -22,8 +22,8 @@ describe("App shell", () => {
     expect(await screen.findByText("想法进来，应用出去。")).toBeTruthy();
     expect(screen.getAllByText("Home").length).toBeGreaterThan(0);
     expect(screen.getByText("Projects")).toBeTruthy();
-    expect(screen.getByText("Templates")).toBeTruthy();
-    expect(screen.getByText("Discover")).toBeTruthy();
+    expect(screen.queryByText("Templates")).toBeNull();
+    expect(screen.queryByText("Discover")).toBeNull();
     await waitFor(() => expect(screen.getByText(/今日 0 次/)).toBeTruthy());
   });
 
@@ -36,16 +36,14 @@ describe("App shell", () => {
     expect(await screen.findByText("已从链接保存发布许可码")).toBeTruthy();
   });
 
-  it("renders empty Projects, Templates and Discover routes", async () => {
+  it("renders empty Projects and no longer serves the old Templates route", async () => {
     window.history.replaceState({}, "", "/projects");
-    const first = render(<App />);
+    render(<App />);
     expect(await screen.findByText("还没有项目")).toBeTruthy();
-    first.unmount();
     cleanup();
     window.history.replaceState({}, "", "/templates");
     render(<App />);
-    expect(await screen.findByText("周末市集摊位预约")).toBeTruthy();
-    expect(screen.getByText("轻量记账本")).toBeTruthy();
+    expect(await screen.findByText("这页不存在")).toBeTruthy();
   });
 
   it("closes Connectors from its close button and Escape without reopening from the URL", async () => {

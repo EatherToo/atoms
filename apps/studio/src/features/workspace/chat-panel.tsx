@@ -17,16 +17,15 @@ import {
 } from "../../lib/image-input";
 import { listMessages, listQueued, removeQueued } from "../../store/messageStore";
 import { readModelConfig } from "../../store/settingsStore";
+import { getProject } from "../../store/projectStore";
 import { useUiStore } from "../../store/uiStore";
 import type { Message, MessageImage } from "../../store/types";
-import { routeFor } from "../workspace/navigation";
 import {
   ReasoningPanel,
   StepTimeline,
   StreamingTurn,
   StreamingToolCalls,
   ThreadMessageRow,
-  stripArtifactMarkup,
 } from "./message-view";
 import {
   queueProjectMessage,
@@ -36,10 +35,6 @@ import {
 } from "./run-controller";
 import { useRunViewStore } from "./run-store";
 
-function isHiddenL2Prompt(text: string): boolean {
-  return text.startsWith("你正在修改一个已生成的单文件网页应用中的一部分。");
-}
-
 function appendText(message: AppendMessage): string {
   if (typeof message.content === "string") return message.content;
   return message.content
@@ -48,7 +43,7 @@ function appendText(message: AppendMessage): string {
     .join("\n");
 }
 
-const EMPTY_TIPS = ["描述你想生成的应用", "在 Preview 里点选可修改", "满意后一键 Publish"];
+const EMPTY_TIPS = ["描述你想生成的应用", "在 Preview 里检查效果", "满意后一键 Publish"];
 const INITIAL_MESSAGE_WINDOW = 40;
 const MESSAGE_WINDOW_STEP = 40;
 
@@ -118,6 +113,7 @@ function ActiveRunBlock({ projectId }: { projectId: string }) {
 }
 
 export function ChatPanel({ projectId }: { projectId: string }) {
+  const pending = useLiveQuery(async () => (await getProject(projectId))?.clarification, [projectId]);
   const liveMessages = useLiveQuery(() => listMessages(projectId), [projectId]) ?? [];
   const queued = useLiveQuery(() => listQueued(projectId), [projectId]) ?? [];
   const isRunning = useUiStore((state) => state.buildState === "running");
@@ -130,7 +126,7 @@ export function ChatPanel({ projectId }: { projectId: string }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const visible = useMemo(
-    () => liveMessages.filter((message) => message.queued !== true && !isHiddenL2Prompt(message.text)),
+    () => liveMessages.filter((message) => message.queued !== true),
     [liveMessages],
   );
   const windowedVisible = useMemo(
@@ -206,7 +202,6 @@ export function ChatPanel({ projectId }: { projectId: string }) {
       void startProjectRun({
         projectId,
         text,
-        mode: "build",
         ...(images.length > 0 ? { images } : {}),
       }).then((result) => {
         if (!result.ok && result.error?.code === "BUSY") {
@@ -219,11 +214,10 @@ export function ChatPanel({ projectId }: { projectId: string }) {
   );
 
   const convertMessage = useCallback((raw: Message): ThreadMessageLike => {
-    const content = raw.role === "assistant" && raw.artifact ? stripArtifactMarkup(raw.text) : raw.text;
     return {
       id: raw.id,
       role: raw.role,
-      content,
+      content: raw.text,
       createdAt: new Date(raw.createdAt),
       metadata: { custom: { message: raw } },
     };
@@ -259,7 +253,6 @@ export function ChatPanel({ projectId }: { projectId: string }) {
     void startProjectRun({
       projectId,
       text: lastUser.text,
-      mode: "build",
       ...(lastUser.images && lastUser.images.length > 0 ? { images: lastUser.images } : {}),
     });
   }, [projectId]);
@@ -268,12 +261,8 @@ export function ChatPanel({ projectId }: { projectId: string }) {
     () => ({
       onRetry: retryLast,
       onOpenModel: () => useUiStore.getState().openModal("model"),
-      onViewCode: () => useUiStore.getState().setRightTab("code"),
-      onOpenPreview: () => {
-        window.open(routeFor.preview(projectId), "_blank", "noopener");
-      },
     }),
-    [retryLast, projectId],
+    [retryLast],
   );
 
   return (
@@ -300,7 +289,7 @@ export function ChatPanel({ projectId }: { projectId: string }) {
               </div>
               <p className="text-[13px] font-medium text-ink">告诉 Atoms 你想做什么</p>
               <p className="mt-1 max-w-[250px] text-[11.5px] leading-relaxed text-ink-3">
-                描述页面或修改要求，Agent 会规划、编写 HTML/CSS/JS 并自动校验。
+                描述使用场景，Agent 会按需生成 React 应用和后端接口。
               </p>
               <div className="mt-5 w-full max-w-[260px] space-y-1.5 text-left">
                 {EMPTY_TIPS.map((tip, index) => (
@@ -330,6 +319,24 @@ export function ChatPanel({ projectId }: { projectId: string }) {
             {({ message }) => <ThreadMessageRow message={message} now={0} callbacks={callbacks} />}
           </ThreadPrimitive.Messages>
           <ActiveRunBlock projectId={projectId} />
+          {!isRunning && pending && (
+            <div className="space-y-2 rounded-panel border border-line bg-panel p-3 text-xs">
+              {pending.questions.map(({id,question,options}) => (
+                <fieldset key={id} className="flex flex-wrap gap-2">
+                  <legend className="mb-2 text-ink">{question}</legend>
+                  {options.map(({label}) => (
+                    <button key={label} type="button" className="rounded-button bg-brand-soft px-3 py-2 text-brand"
+                      onClick={() => {
+                        const composer = runtime.thread.composer;
+                        const current = composer.getState().text.trim();
+                        composer.setText([current, `${question} ${label}`].filter(Boolean).join("\n"));
+                      }}>{label}</button>
+                  ))}
+                </fieldset>
+              ))}
+              <p className="text-ink-3">选择合适的回答或直接在下方补充，发送后继续生成。</p>
+            </div>
+          )}
         </ThreadPrimitive.Viewport>
 
         <div className="border-t border-line bg-[#FCFCFD] px-3 pb-3 pt-2.5">

@@ -29,4 +29,4 @@ for (const step of steps) {
   }
 }
 
-if (!dryRun) console.log("✓ 部署完成。首次部署后执行 pnpm seed 写入 Discover 种子。");
+if (!dryRun) console.log("✓ 部署完成。");

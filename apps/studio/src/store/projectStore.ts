@@ -7,7 +7,6 @@ import type { Project } from "./types";
 export interface CreateProjectInput {
   name: string;
   accent: string;
-  templateId?: string;
 }
 
 export async function createProject(input: CreateProjectInput): Promise<Project> {
@@ -18,8 +17,6 @@ export async function createProject(input: CreateProjectInput): Promise<Project>
     accent: input.accent,
     createdAt: timestamp,
     updatedAt: timestamp,
-    draftVersion: 0,
-    ...(input.templateId === undefined ? {} : { templateId: input.templateId }),
   };
   await db.projects.put(project);
   return project;
@@ -45,50 +42,27 @@ export async function renameProject(projectId: string, name: string): Promise<vo
   await patchProject(projectId, { name });
 }
 
+export async function setClarification(projectId: string, clarification: Project["clarification"]) {
+  await patchProject(projectId, { clarification });
+}
+
 export async function deleteProject(projectId: string): Promise<void> {
-  await db.transaction("rw", [db.projects, db.messages, db.versions, db.appData], async () => {
+  await db.transaction("rw", [db.projects, db.messages, db.projectSnapshots, db.fileBlobs], async () => {
     await db.projects.delete(projectId);
+    await db.projectSnapshots.where("projectId").equals(projectId).delete();
+    await db.fileBlobs.where("projectId").equals(projectId).delete();
     await db.messages.where("projectId").equals(projectId).delete();
-    await db.versions.where("projectId").equals(projectId).delete();
-    await db.appData
-      .where("[projectId+collection]")
-      .between([projectId, ""], [projectId, "\uffff"])
-      .delete();
-  });
-}
-
-export interface PublishRecord {
-  slug: string;
-  version: number;
-  /** 仅首次发布由服务端返回 */
-  ownerToken?: string;
-}
-
-export async function recordPublished(projectId: string, record: PublishRecord): Promise<void> {
-  const patch: Partial<Project> = {
-    publishedSlug: record.slug,
-    publishedVersion: record.version,
-    publishedAt: nowIso(),
-  };
-  if (record.ownerToken !== undefined) patch.ownerToken = record.ownerToken;
-  await patchProject(projectId, patch);
-}
-
-export async function recordUnpublished(projectId: string): Promise<void> {
-  await patchProject(projectId, {
-    publishedSlug: undefined,
-    publishedVersion: undefined,
-    publishedAt: undefined,
   });
 }
 
 export type PublishButtonState = "no-version" | "publish" | "up-to-date" | "update";
 
-/** 主按钮语义（03 §2.1）：无版本禁用 / 未发布 Publish / 已同步「已是最新」/ 有新版本 Update。 */
+/** 主按钮语义：无工程版本禁用 / 未发布 Publish / 已同步「已是最新」/ 有新版本 Update。 */
 export function publishButtonState(project: Project): PublishButtonState {
-  if (project.draftVersion === 0) return "no-version";
+  const revision = project.sourceRevision ?? 0;
+  if (revision === 0) return "no-version";
   if (project.publishedSlug === undefined || project.publishedVersion === undefined) return "publish";
-  return project.draftVersion > project.publishedVersion ? "update" : "up-to-date";
+  return revision > project.publishedVersion ? "update" : "up-to-date";
 }
 
 /** Copy local content only; the copy is never connected to the original's published URL. */
@@ -97,31 +71,20 @@ export async function duplicateProject(projectId: string): Promise<Project | und
   if (!source) return undefined;
   const id = newId();
   const timestamp = nowIso();
-  const project: Project = {
-    id,
-    name: `${source.name} 副本`,
-    accent: source.accent,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    draftVersion: source.draftVersion,
-    ...(source.templateId === undefined ? {} : { templateId: source.templateId }),
-  };
+  const project: Project = { id, name: `${source.name} 副本`, accent: source.accent, createdAt: timestamp, updatedAt: timestamp };
 
-  await db.transaction("rw", [db.projects, db.versions, db.messages, db.appData], async () => {
+  await db.transaction("rw", [db.projects, db.messages, db.projectSnapshots, db.fileBlobs], async () => {
+    const current = await db.projects.get(projectId);
+    if (!current) throw new AtomsError("PROJECT_NOT_FOUND", "原项目已被删除");
+    project.sourceRevision = current.sourceRevision;
+    project.sourceTemplate = current.sourceTemplate;
+    const snapshots = await db.projectSnapshots.where("projectId").equals(projectId).toArray();
+    const blobs = await db.fileBlobs.where("projectId").equals(projectId).toArray();
+    await db.projectSnapshots.bulkAdd(snapshots.map(row => ({ ...row, projectId: id, pins: {} })));
+    await db.fileBlobs.bulkAdd(blobs.map(row => ({ ...row, projectId: id })));
     await db.projects.put(project);
-    const versions = await db.versions.where("projectId").equals(projectId).toArray();
-    await db.versions.bulkPut(
-      versions.map((version) => ({ ...version, id: `${id}:${version.n}`, projectId: id })),
-    );
     const messages = await db.messages.where("projectId").equals(projectId).toArray();
-    await db.messages.bulkPut(
-      messages.map((message) => ({ ...message, id: newId(), projectId: id })),
-    );
-    const records = await db.appData
-      .where("[projectId+collection]")
-      .between([projectId, ""], [projectId, "\uffff"])
-      .toArray();
-    await db.appData.bulkPut(records.map((record) => ({ ...record, projectId: id })));
+    await db.messages.bulkPut(messages.map((message) => ({ ...message, id: newId(), projectId: id })));
   });
   return project;
 }

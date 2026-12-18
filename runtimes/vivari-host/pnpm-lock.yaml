@@ -1,0 +1,32 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@vivari/core':
+        specifier: 1.14.1
+        version: 1.14.1
+      pnpm:
+        specifier: 10.26.0
+        version: 10.26.0
+
+packages:
+
+  '@vivari/core@1.14.1':
+    resolution: {integrity: sha512-s/JW5jgB/d82IBzFLMfhaZybVRjcm/sm0UFZJ/2dn08FPhJJpWCqWrpjb1dQh/pIOHVpqtJCaBVaQZDiqWFUCA==}
+
+  pnpm@10.26.0:
+    resolution: {integrity: sha512-Oz9scl6+cSUGwKsa1BM8+GsfS2h+/85iqbOLTXLjlUJC5kMZD8UfoWQpScc19APevUT1yw7dZXq+Y6i2p+HkAg==}
+    engines: {node: '>=18.12'}
+    hasBin: true
+
+snapshots:
+
+  '@vivari/core@1.14.1': {}
+
+  pnpm@10.26.0: {}

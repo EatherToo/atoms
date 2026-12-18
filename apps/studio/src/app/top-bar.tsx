@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -7,14 +7,10 @@ import { MoreHorizontal, Settings } from "lucide-react";
 import { readUsage } from "../store/usageStore";
 import { useUiStore } from "../store/uiStore";
 import { countLocalData, clearLocalData, type LocalDataSummary } from "../store/resetStore";
-import { importProjectFromFile } from "../features/projects/project-io";
-import { pickFile } from "../lib/download";
 
 const TITLES: Record<string, string> = {
   "/": "Home",
   "/projects": "Projects",
-  "/templates": "Templates",
-  "/discover": "Discover",
 };
 
 function itemClass() {
@@ -27,19 +23,7 @@ export function TopBar() {
   const llm = useLiveQuery(() => readUsage("llm"), []);
   const tool = useLiveQuery(() => readUsage("tool"), []);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const calls = llm?.calls ?? 0;
-
-  const onImport = async () => {
-    const file = await pickFile(".json,application/json");
-    if (!file) return;
-    try {
-      const project = await importProjectFromFile(file);
-      if (project) navigate(`/p/${project.id}`);
-    } catch (error) {
-      useUiStore.getState().pushToast({ message: error instanceof Error ? error.message : "导入失败" });
-    }
-  };
 
   const onClear = async () => {
     const summary: LocalDataSummary = await countLocalData();
@@ -95,9 +79,6 @@ export function TopBar() {
               <DropdownMenu.Item className={itemClass()} onSelect={() => useUiStore.getState().openModal("model")}>
                 模型配置
               </DropdownMenu.Item>
-              <DropdownMenu.Item className={itemClass()} onSelect={() => void onImport()}>
-                导入项目
-              </DropdownMenu.Item>
               <DropdownMenu.Item className={itemClass()} onSelect={() => void onClear()}>
                 清空本地数据
               </DropdownMenu.Item>
@@ -116,10 +97,10 @@ export function TopBar() {
           <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[420px] max-w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-dialog bg-panel p-5 shadow-dialog">
             <Dialog.Title className="mb-2 text-[15px] font-semibold">关于 Atoms</Dialog.Title>
             <p className="text-[12.5px] leading-relaxed text-ink-2">
-              Atoms 是浏览器内的 AI 应用生成工作台：一句话生成单文件网页应用，在 Preview 里点选即改，一键发布并自动获得托管数据后端。
+              Atoms 是浏览器内的 AI 应用生成工作台：用一句话生成工程应用，在隔离预览中交互，再发布到独立 Pages、Worker 与 D1。
             </p>
             <p className="mt-3 text-[12px] leading-relaxed text-ink-3">
-              API Key 只保存在本机 IndexedDB；发布页与数据 API 是公开可读写的，请勿存放敏感数据。
+              API Key 只保存在本机 IndexedDB；生成的全栈 APIs 未内置登录，请勿存放敏感数据。
             </p>
             <Dialog.Close asChild>
               <button type="button" className="mt-4 rounded-button bg-ink px-3 py-1.5 text-[12px] text-white">
